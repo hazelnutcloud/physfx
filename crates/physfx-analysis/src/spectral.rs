@@ -252,7 +252,7 @@ fn analyze_segment(
 }
 
 /// Generates a deterministic periodic Hann window (or unity window for `len < 4`).
-fn make_hann_window(len: usize) -> Vec<f64> {
+pub(crate) fn make_hann_window(len: usize) -> Vec<f64> {
     if len < 4 {
         return vec![1.0; len];
     }

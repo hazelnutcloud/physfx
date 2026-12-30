@@ -3,6 +3,8 @@
 //! `physfx-analysis`: Acoustic telemetry and closed-loop agent feedback contract.
 
 mod loudness;
+mod plot;
+mod reference;
 mod sanity;
 mod spectral;
 mod temporal;
@@ -12,6 +14,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use crate::loudness::measure_loudness;
+pub use crate::plot::{
+    PlotOptions, render_diff_spectrogram_png, render_spectrogram_png, write_diff_spectrogram_png,
+    write_spectrogram_png,
+};
+pub use crate::reference::{analyze_with_reference, compute_reference_diff};
 pub use crate::sanity::{MIN_LOOP_SEAM_FRAMES, SILENCE_THRESHOLD_LIN, measure_loop_seam_click_db};
 
 #[derive(Debug, Error)]
@@ -30,6 +37,10 @@ pub enum AnalysisError {
     },
     #[error("loudness metering error: {0}")]
     Loudness(String),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("plot rendering error: {0}")]
+    Plot(String),
 }
 
 /// Configuration options for [`analyze_buffer`].
