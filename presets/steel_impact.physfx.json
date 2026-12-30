@@ -37,9 +37,9 @@
       "description": "Characteristic steel object size multiplier (inverse pitch scale)"
     },
     "damping": {
-      "default": 1.0,
+      "default": 9.5,
       "min": 0.2,
-      "max": 8.0,
+      "max": 25.0,
       "description": "Rayleigh frequency-dependent modal damping scale"
     },
     "strike_pos": {
@@ -94,7 +94,7 @@
         "damping_scale": "macros.damping",
         "inharmonicity": 0.08,
         "strike_position": "macros.strike_pos",
-        "residual_mix": 0.18
+        "residual_mix": 0.25
       }
     },
     "master": {

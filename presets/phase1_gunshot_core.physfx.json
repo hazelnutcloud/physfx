@@ -88,17 +88,17 @@
       "points": [
         {
           "time_s": 0.0,
-          "value": 1.25,
+          "value": 28.0,
           "curve": "smoothstep"
         },
         {
           "time_s": 0.07,
-          "value": 2.1,
+          "value": 34.0,
           "curve": "linear"
         },
         {
           "time_s": 0.25,
-          "value": 2.4,
+          "value": 40.0,
           "curve": "linear"
         }
       ]
@@ -126,7 +126,7 @@
       },
       "params": {
         "impact_velocity_mps": 4.8,
-        "contact_hardness": 0.92,
+        "contact_hardness": 0.94,
         "roughness": 0.25
       }
     },
@@ -138,10 +138,10 @@
       },
       "params": {
         "size_scale": "macros.bolt_size",
-        "damping_scale": 1.25,
+        "damping_scale": 28.0,
         "inharmonicity": 0.12,
         "strike_position": 0.35,
-        "residual_mix": 0.22
+        "residual_mix": 0.45
       }
     },
     "dry_bus": {

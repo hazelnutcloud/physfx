@@ -1262,3 +1262,208 @@ fn preset_init_explosion_artillery_from_external_cwd_validates_and_renders() {
     assert!(tel.sanity.physical_arrival_delay_s.is_some());
     assert_valid_wav_chunks(&out_wav, "scaffolded explosion_artillery", Some(15501));
 }
+
+// ============================================================================
+// 7. Preset Quality Regression Tests (Damped Bolt Mechanics & Struck Steel T60)
+// ============================================================================
+
+fn window_rms(samples: &[f32], sample_rate: u32, start_s: f64, end_s: f64) -> f64 {
+    let sr = f64::from(sample_rate);
+    let i0 = (start_s * sr).round().clamp(0.0, samples.len() as f64) as usize;
+    let i1 = (end_s * sr).round().clamp(0.0, samples.len() as f64) as usize;
+    assert!(
+        i1 > i0,
+        "empty RMS window [{start_s}..{end_s} s] for {} samples @ {sample_rate} Hz",
+        samples.len()
+    );
+    let mean_sq = samples[i0..i1]
+        .iter()
+        .map(|&s| f64::from(s) * f64::from(s))
+        .sum::<f64>()
+        / ((i1 - i0) as f64);
+    mean_sq.sqrt()
+}
+
+fn render_graph_mono_stem(
+    preset_rel_path: &str,
+    stem_name: &str,
+    duration_s: f64,
+) -> (Vec<f32>, physfx_core::signal::SampleRate) {
+    let raw = std::fs::read_to_string(repo_root().join(preset_rel_path))
+        .unwrap_or_else(|e| panic!("read {preset_rel_path}: {e}"));
+    let patch = physfx_graph::parse_patch_json(&raw)
+        .unwrap_or_else(|e| panic!("parse {preset_rel_path}: {e}"));
+    let registry = physfx_graph::default_registry();
+    let mut graph =
+        physfx_graph::compile_graph(&patch, &registry, &physfx_graph::CompileOptions::default())
+            .unwrap_or_else(|e| panic!("compile {preset_rel_path}: {e}"));
+
+    let sr = graph.sample_rate();
+    let pdc = graph.total_pdc_latency_samples();
+    let stem_idx = graph
+        .output_index(stem_name)
+        .unwrap_or_else(|| panic!("{preset_rel_path}: missing output `{stem_name}`"));
+    let target_frames = (duration_s * sr.as_f64()).round() as usize;
+    let total_frames = target_frames + pdc;
+
+    let mut samples = Vec::with_capacity(target_frames);
+    let mut rendered = 0usize;
+    while rendered < total_frames {
+        let block = physfx_core::signal::DEFAULT_BLOCK_SIZE.min(total_frames - rendered);
+        graph
+            .process_block(block)
+            .unwrap_or_else(|e| panic!("process_block {preset_rel_path}: {e}"));
+        let block_start = rendered;
+        let block_end = rendered + block;
+        if block_end > pdc {
+            let keep_start = pdc.saturating_sub(block_start);
+            match graph
+                .output_by_index(stem_idx)
+                .expect("validated stem output index")
+            {
+                physfx_core::signal::AudioSlice::Mono(mono) => {
+                    samples.extend_from_slice(&mono[keep_start..block]);
+                }
+                physfx_core::signal::AudioSlice::Stereo(l, r) => {
+                    for (&xl, &xr) in l[keep_start..block].iter().zip(&r[keep_start..block]) {
+                        samples.push(0.5 * (xl + xr));
+                    }
+                }
+            }
+        }
+        rendered = block_end;
+    }
+
+    (samples, sr)
+}
+
+#[test]
+fn preset_quality_rifle_bolt_mech_decays_sharply_without_bell_ringing() {
+    let tmp = TempDir::new("rifle_mech_decay");
+    let rifle_rel = "presets/assault_rifle_556_downrange.physfx.json";
+    let rifle_str = repo_root().join(rifle_rel).to_string_lossy().into_owned();
+
+    // 1. Verify CLI-rendered `mech` stem WAV decays sharply after bolt return (0.068 s):
+    //    RMS in 0.40..1.00 s must be at least 30 dB below RMS in 0.00..0.18 s.
+    let main_wav = tmp.child("rifle.wav");
+    let main_wav_str = main_wav.to_string_lossy().into_owned();
+    let render_out = run_cli(&[
+        "render",
+        &rifle_str,
+        "-o",
+        &main_wav_str,
+        "--stems",
+        "mech",
+        "--json",
+    ]);
+    assert_exit_code(&render_out, 0, "render rifle --stems mech");
+    let _ = parse_stdout_json(&render_out, "render rifle --stems mech");
+
+    let mech_wav = tmp.child("rifle_mech.wav");
+    let mech_decoded = physfx_io::read_audio_file(&mech_wav).expect("decode rifle_mech.wav");
+    let wav_sr = mech_decoded.sample_rate.as_u32();
+    let wav_mono = &mech_decoded.planes[0];
+    let wav_rms_early = window_rms(wav_mono, wav_sr, 0.0, 0.18);
+    let wav_rms_late = window_rms(wav_mono, wav_sr, 0.40, 1.00);
+    assert!(
+        wav_rms_early > 1.0e-4,
+        "rifle mech CLI stem must contain audible bolt transient in 0.00..0.18 s, got RMS {wav_rms_early}"
+    );
+    let wav_drop_db = 20.0 * (wav_rms_early / wav_rms_late.max(1.0e-12)).log10();
+    assert!(
+        wav_drop_db >= 30.0,
+        "rifle mech CLI stem must decay >= 30 dB between 0.00..0.18 s and 0.40..1.00 s (got {wav_drop_db:.2} dB; early={wav_rms_early:.6}, late={wav_rms_late:.6})"
+    );
+
+    // 2. Verify unclipped f32 graph `mech` output (`bolt_body.out`) directly:
+    //    both early-to-late RMS decay (>= 30 dB) and effective T60 (< 250 ms).
+    let (mech_raw, sr) = render_graph_mono_stem(rifle_rel, "mech", 1.0);
+    let raw_rms_early = window_rms(&mech_raw, sr.as_u32(), 0.0, 0.18);
+    let raw_rms_late = window_rms(&mech_raw, sr.as_u32(), 0.40, 1.00);
+    assert!(
+        raw_rms_early > 1.0e-3,
+        "rifle raw bolt_body.out must be energetic in 0.00..0.18 s, got RMS {raw_rms_early}"
+    );
+    let raw_drop_db = 20.0 * (raw_rms_early / raw_rms_late.max(1.0e-12)).log10();
+    assert!(
+        raw_drop_db >= 30.0,
+        "rifle raw bolt_body.out must decay >= 30 dB between 0.00..0.18 s and 0.40..1.00 s (got {raw_drop_db:.2} dB)"
+    );
+
+    let mech_tel = physfx_analysis::analyze_buffer(
+        &[mech_raw.as_slice()],
+        sr,
+        &physfx_analysis::AnalyzeOptions::default(),
+    )
+    .expect("analyze rifle raw mech buffer");
+    let mech_t60_ms = mech_tel
+        .temporal
+        .effective_decay_t60_ms
+        .expect("rifle mech effective_decay_t60_ms");
+    assert!(
+        mech_t60_ms < 250.0,
+        "rifle bolt_body must decay cleanly without bell sustain (expected T60 < 250 ms, got {mech_t60_ms:.1} ms)"
+    );
+}
+
+#[test]
+fn preset_quality_phase1_gunshot_bolt_and_steel_impact_decay_bounds() {
+    // 1. `phase1_gunshot_core` bolt_body (`mech`) must also decay sharply rather than ringing.
+    let (p1_mech, sr) =
+        render_graph_mono_stem("presets/phase1_gunshot_core.physfx.json", "mech", 0.8);
+    let p1_early = window_rms(&p1_mech, sr.as_u32(), 0.0, 0.18);
+    let p1_late = window_rms(&p1_mech, sr.as_u32(), 0.40, 0.80);
+    assert!(
+        p1_early > 1.0e-3,
+        "phase1_gunshot_core mech must be energetic in 0.00..0.18 s, got RMS {p1_early}"
+    );
+    let p1_drop_db = 20.0 * (p1_early / p1_late.max(1.0e-12)).log10();
+    assert!(
+        p1_drop_db >= 30.0,
+        "phase1_gunshot_core mech must decay >= 30 dB between 0.00..0.18 s and 0.40..0.80 s (got {p1_drop_db:.2} dB)"
+    );
+    let p1_tel = physfx_analysis::analyze_buffer(
+        &[p1_mech.as_slice()],
+        sr,
+        &physfx_analysis::AnalyzeOptions::default(),
+    )
+    .expect("analyze phase1_gunshot_core raw mech");
+    let p1_t60_ms = p1_tel
+        .temporal
+        .effective_decay_t60_ms
+        .expect("phase1_gunshot_core mech effective_decay_t60_ms");
+    assert!(
+        p1_t60_ms < 250.0,
+        "phase1_gunshot_core bolt_body must not ring like a bell (expected T60 < 250 ms, got {p1_t60_ms:.1} ms)"
+    );
+
+    // 2. `steel_impact` should remain a resonant struck steel bar/plate (T60 in 0.3..1.2 s)
+    //    rather than sustaining past the 1.5 s render window.
+    let tmp = TempDir::new("steel_impact_decay");
+    let steel_str = repo_root()
+        .join("presets/steel_impact.physfx.json")
+        .to_string_lossy()
+        .into_owned();
+    let steel_wav = tmp.child("steel.wav");
+    let steel_wav_str = steel_wav.to_string_lossy().into_owned();
+    let render_out = run_cli(&[
+        "render",
+        &steel_str,
+        "-o",
+        &steel_wav_str,
+        "--analyze",
+        "--json",
+    ]);
+    assert_exit_code(&render_out, 0, "render steel_impact --analyze");
+    let tel: TelemetryReport =
+        serde_json::from_value(parse_stdout_json(&render_out, "render steel_impact"))
+            .expect("steel_impact TelemetryReport");
+    let steel_t60_ms = tel
+        .temporal
+        .effective_decay_t60_ms
+        .expect("steel_impact effective_decay_t60_ms");
+    assert!(
+        (300.0..=1200.0).contains(&steel_t60_ms),
+        "steel_impact should ring as a struck steel bar/plate with T60 in 300..1200 ms, got {steel_t60_ms:.1} ms"
+    );
+}

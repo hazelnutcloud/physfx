@@ -144,8 +144,8 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "contact_hardness": 0.92,
-        "impact_velocity_mps": 4.2
+        "contact_hardness": 0.94,
+        "impact_velocity_mps": 4.8
       }
     },
     "bolt_body": {
@@ -156,8 +156,10 @@
       },
       "params": {
         "size_scale": 0.22,
-        "damping_scale": 1.4,
-        "strike_position": 0.35
+        "damping_scale": 30.0,
+        "inharmonicity": 0.12,
+        "strike_position": 0.35,
+        "residual_mix": 0.45
       }
     },
     "bolt_air": {
