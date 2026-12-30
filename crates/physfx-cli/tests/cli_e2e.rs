@@ -32,6 +32,7 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "GameFeelMaster",
     "MinnaertBubbleStream",
     "ModalBank",
+    "PistonEngine1D",
     "RotorBladeBank",
     "SpatialPanner",
     "TurbineSpool",
@@ -68,6 +69,8 @@ const ALL_STARTER_PRESETS: &[(&str, &str)] = &[
         "utility_synth_sweep",
         "presets/utility_synth_sweep.physfx.json",
     ),
+    ("v8_muscle_loop", "presets/v8_muscle_loop.physfx.json"),
+    ("v8_muscle_sweep", "presets/v8_muscle_sweep.physfx.json"),
 ];
 
 const PHASE1_STARTER_PRESETS: &[(&str, &str)] = &[
@@ -81,6 +84,8 @@ const PHASE1_STARTER_PRESETS: &[(&str, &str)] = &[
         "utility_synth_sweep",
         "presets/utility_synth_sweep.physfx.json",
     ),
+    ("v8_muscle_loop", "presets/v8_muscle_loop.physfx.json"),
+    ("v8_muscle_sweep", "presets/v8_muscle_sweep.physfx.json"),
 ];
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -326,7 +331,7 @@ fn canonical_materials_file_matches_graph_material_presets_json() {
 
 #[test]
 fn schema_discovery_list_nodes_and_typo_suggestion() {
-    // --list returns all 21 built-in Phase 1 + Phase 2 + Phase 3A nodes with type, category, summary, ports.
+    // --list returns all 22 built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B nodes with type, category, summary, ports.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list");
     let list_val = parse_stdout_json(&list_out, "schema --list");
@@ -351,7 +356,7 @@ fn schema_discovery_list_nodes_and_typo_suggestion() {
         );
     }
 
-    // --node <Name> succeeds for every one of the 21 built-in nodes.
+    // --node <Name> succeeds for every one of the 22 built-in nodes.
     for &node_name in ALL_BUILTIN_NODES {
         let out = run_cli(&["schema", "--node", node_name, "--json"]);
         assert_exit_code(&out, 0, &format!("schema --node {node_name}"));

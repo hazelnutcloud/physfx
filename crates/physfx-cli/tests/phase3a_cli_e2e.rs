@@ -2,7 +2,7 @@
 
 //! End-to-end Phase 3A integration tests against the real `physfx` binary covering:
 //! - Schema drift (`physfx schema --all` vs committed `schemas/patch.v2.schema.json`),
-//!   21-node catalog (`schema --list`), and per-node schema queries for `RotorBladeBank`,
+//!   22-node catalog (`schema --list`), and per-node schema queries for `RotorBladeBank`,
 //!   `TurbineSpool`, and `MinnaertBubbleStream`
 //! - All 3 new Phase 3A canonical starter presets (`heli_rotor`, `jet_turbine_pass`,
 //!   `pouring_water`): `validate --json`, `render --analyze --json`, `preset list/init`
@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 const PHYSFX_BIN: &str = env!("CARGO_BIN_EXE_physfx");
 
-const ALL_21_NODES: &[&str] = &[
+const ALL_BUILTIN_NODES: &[&str] = &[
     "AcousticSpace",
     "AeolianWhoosh",
     "AtmosphericPropagation",
@@ -39,6 +39,7 @@ const ALL_21_NODES: &[&str] = &[
     "GameFeelMaster",
     "MinnaertBubbleStream",
     "ModalBank",
+    "PistonEngine1D",
     "RotorBladeBank",
     "SpatialPanner",
     "TurbineSpool",
@@ -297,11 +298,11 @@ fn synthetic_optimize_patch_json(freq_hz: f64, cutoff_hz: f64) -> Value {
 }
 
 // ============================================================================
-// 1. Phase 3A Schema Drift & 21-Node Discovery
+// 1. Phase 3A Schema Drift & 22-Node Discovery
 // ============================================================================
 
 #[test]
-fn phase3a_schema_drift_21_node_catalog_and_per_node_queries() {
+fn phase3a_schema_drift_22_node_catalog_and_per_node_queries() {
     // 1. `physfx schema --all` matches committed `schemas/patch.v2.schema.json` byte-for-byte.
     let all_out = run_cli(&["schema", "--all"]);
     assert_exit_code(&all_out, 0, "schema --all");
@@ -324,25 +325,25 @@ fn phase3a_schema_drift_21_node_catalog_and_per_node_queries() {
 
     let bundle: Value = serde_json::from_slice(&committed_bytes).expect("parse schema bundle");
     let bundle_nodes = bundle["nodes"].as_object().expect("bundle.nodes object");
-    assert_eq!(bundle_nodes.len(), 21, "expected 21 built-in nodes");
-    for &node in ALL_21_NODES {
+    assert_eq!(bundle_nodes.len(), 22, "expected 22 built-in nodes");
+    for &node in ALL_BUILTIN_NODES {
         assert!(
             bundle_nodes.contains_key(node),
             "committed schema bundle missing `{node}`"
         );
     }
 
-    // 2. `physfx schema --list --json` contains all 21 nodes.
+    // 2. `physfx schema --list --json` contains all 22 nodes.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list --json");
     let list_val = parse_stdout_json(&list_out, "schema --list --json");
     let entries = list_val.as_array().expect("schema --list array");
-    assert_eq!(entries.len(), 21, "expected 21 nodes in schema --list");
+    assert_eq!(entries.len(), 22, "expected 22 nodes in schema --list");
     let listed: Vec<&str> = entries
         .iter()
         .map(|e| e["type"].as_str().expect("type string"))
         .collect();
-    for &node in ALL_21_NODES {
+    for &node in ALL_BUILTIN_NODES {
         assert!(listed.contains(&node), "schema --list missing `{node}`");
     }
 
@@ -378,12 +379,12 @@ fn all_three_phase3a_presets_validate_render_and_scaffold_cleanly() {
     let tmp = TempDir::new("phase3a_presets");
     let root = repo_root();
 
-    // Verify `preset list --json` lists all 12 starter patches + canonical_materials.
+    // Verify `preset list --json` lists all 14 starter patches + canonical_materials.
     let list_out = run_cli_in_dir(tmp.path(), &["preset", "list", "--json"]);
     assert_exit_code(&list_out, 0, "preset list --json");
     let list_val = parse_stdout_json(&list_out, "preset list --json");
     let patches = list_val["patches"].as_array().expect("patches array");
-    assert_eq!(patches.len(), 12, "expected 12 embedded starter presets");
+    assert_eq!(patches.len(), 14, "expected 14 embedded starter presets");
     let materials = list_val["materials"].as_array().expect("materials array");
     assert_eq!(materials.len(), 1);
     assert_eq!(materials[0]["name"], "canonical_materials");

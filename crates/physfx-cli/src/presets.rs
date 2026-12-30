@@ -22,6 +22,8 @@ const STEEL_IMPACT_JSON: &str = include_str!("../../../presets/steel_impact.phys
 const SWORD_WHOOSH_JSON: &str = include_str!("../../../presets/sword_whoosh.physfx.json");
 const UTILITY_SYNTH_SWEEP_JSON: &str =
     include_str!("../../../presets/utility_synth_sweep.physfx.json");
+const V8_MUSCLE_LOOP_JSON: &str = include_str!("../../../presets/v8_muscle_loop.physfx.json");
+const V8_MUSCLE_SWEEP_JSON: &str = include_str!("../../../presets/v8_muscle_sweep.physfx.json");
 
 /// Metadata for an embedded starter patch preset.
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +119,20 @@ const STARTER_PATCHES: &[StarterPatchMeta] = &[
         description: "Full Phase 1 utility showcase (Oscillator, Noise, Envelope, ControlMix, Filter, 4x Waveshaper) with ControlRate modulation, automation, and PDC alignment",
         file: "presets/utility_synth_sweep.physfx.json",
         contents: UTILITY_SYNTH_SWEEP_JSON,
+    },
+    StarterPatchMeta {
+        name: "v8_muscle_loop",
+        category: "engine.piston",
+        description: "Steady-state 5.0L 4-stroke crossplane V8 loop and RTPC sweep patch (PistonEngine1D) with unequal primary headers, dual Helmholtz muffler chambers, SpatialPanner, OutdoorTerrain, and GameFeelMaster",
+        file: "presets/v8_muscle_loop.physfx.json",
+        contents: V8_MUSCLE_LOOP_JSON,
+    },
+    StarterPatchMeta {
+        name: "v8_muscle_sweep",
+        category: "engine.piston",
+        description: "5.0L 4-stroke crossplane V8 muscle car rev sweep (PistonEngine1D) with continuous RPM/throttle automation, off-throttle overrun pops, unequal headers, dual Helmholtz mufflers, SpatialPanner, OutdoorTerrain, and GameFeelMaster",
+        file: "presets/v8_muscle_sweep.physfx.json",
+        contents: V8_MUSCLE_SWEEP_JSON,
     },
 ];
 

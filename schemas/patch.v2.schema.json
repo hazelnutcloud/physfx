@@ -2242,6 +2242,268 @@
       "title": "ModalBank",
       "type": "object"
     },
+    "PistonEngine1D": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "engines_rotors",
+      "description": "Oversampled 1D digital waveguide combustion piston engine with passive Kelly-Lochbaum exhaust manifold junctions, hot-gas wave speed c(T), Helmholtz muffler chambers, intake induction, valvetrain mechanics, and off-throttle overrun pops in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time engine geometry, firing schedule, exhaust manifold header lengths, Helmholtz muffler chamber volumes, and oversampling configuration for PistonEngine1D.",
+          "properties": {
+            "cycle_strokes": {
+              "default": 4,
+              "description": "Engine operating cycle in strokes (2 for 2-stroke 360 deg cycle, 4 for 4-stroke 720 deg cycle).",
+              "enum": [
+                2,
+                4
+              ],
+              "type": "integer"
+            },
+            "cylinders": {
+              "default": 8,
+              "description": "Number of cylinders (1..=16).",
+              "maximum": 16,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "displacement_cc": {
+              "default": 5000.0,
+              "description": "Total engine swept displacement in cubic centimeters (50.0..=25000.0).",
+              "maximum": 25000.0,
+              "minimum": 50.0,
+              "type": "number"
+            },
+            "firing_angles_deg": {
+              "default": [],
+              "description": "Optional per-cylinder combustion firing angles in degrees across [0.0, cycle_deg) (empty auto-generates canonical schedule; when non-empty, length must match cylinders and each angle must be < 360 for 2-stroke or < 720 for 4-stroke).",
+              "items": {
+                "exclusiveMaximum": 720.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 16,
+              "minItems": 0,
+              "type": "array"
+            },
+            "header_lengths_m": {
+              "default": [],
+              "description": "Optional per-cylinder primary exhaust header runner lengths in meters (0.05..=5.0; empty auto-generates realistic staggered lengths, otherwise length must match cylinders).",
+              "items": {
+                "maximum": 5.0,
+                "minimum": 0.05,
+                "type": "number"
+              },
+              "maxItems": 16,
+              "minItems": 0,
+              "type": "array"
+            },
+            "muffler_volumes_l": {
+              "default": [
+                6.0,
+                10.0
+              ],
+              "description": "Cascaded Helmholtz muffler chamber volumes in liters (0..=4 chambers, each 0.2..=100.0; empty = straight pipe).",
+              "items": {
+                "maximum": 100.0,
+                "minimum": 0.2,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 0,
+              "type": "array"
+            },
+            "oversample_factor": {
+              "default": 4,
+              "description": "Polyphase substep oversampling factor (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted).",
+              "enum": [
+                1,
+                2,
+                4,
+                8
+              ],
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "exhaust_temp_k": {
+              "default": 850.0,
+              "description": "Hot exhaust gas temperature governing acoustic wave speed c(T) and waveguide/Helmholtz resonance tuning.",
+              "maximum": 1400.0,
+              "minimum": 350.0,
+              "oneOf": [
+                {
+                  "maximum": 1400.0,
+                  "minimum": 350.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "K"
+            },
+            "intake_mix": {
+              "default": 0.3,
+              "description": "Mix level of the Helmholtz intake induction plenum and throttle-body broadband airflow hiss.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "load": {
+              "default": 0.3,
+              "description": "Engine torque load deepening exhaust blowdown impulse strength and port wave steepening.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "mech_mix": {
+              "default": 0.2,
+              "description": "Mix level of valvetrain cam/tappet metallic micro-impulses and timing/gear whine.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "muffler_damping": {
+              "default": 0.45,
+              "description": "Acoustic damping and high-frequency absorption across the cascaded Helmholtz muffler chambers.",
+              "maximum": 1.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "overrun_pops": {
+              "default": 0.25,
+              "description": "Intensity of stochastic off-throttle deceleration exhaust afterfire pops injected into the collector.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "rpm": {
+              "default": 1200.0,
+              "description": "Crankshaft rotational speed governing firing order frequency and PeriodicSource cycle period.",
+              "maximum": 20000.0,
+              "minimum": 400.0,
+              "oneOf": [
+                {
+                  "maximum": 20000.0,
+                  "minimum": 400.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "rpm"
+            },
+            "throttle": {
+              "default": 0.35,
+              "description": "Throttle opening scaling combustion blowdown pressure, intake plenum growl, and overrun detection.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "PistonEngine1D"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Oversampled 1D digital waveguide combustion piston engine with passive Kelly-Lochbaum exhaust manifold junctions, hot-gas wave speed c(T), Helmholtz muffler chambers, intake induction, valvetrain mechanics, and off-throttle overrun pops in calibrated Pascals.",
+      "title": "PistonEngine1D",
+      "type": "object"
+    },
     "RotorBladeBank": {
       "$defs": {
         "ExprString": {

@@ -38,6 +38,7 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "GameFeelMaster",
     "MinnaertBubbleStream",
     "ModalBank",
+    "PistonEngine1D",
     "RotorBladeBank",
     "SpatialPanner",
     "TurbineSpool",
@@ -357,7 +358,7 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
     assert_eq!(
         bundle_nodes.len(),
         ALL_BUILTIN_NODES.len(),
-        "expected 21 built-in nodes in bundle"
+        "expected 22 built-in nodes in bundle"
     );
     for &node in ALL_BUILTIN_NODES {
         assert!(
@@ -366,7 +367,7 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
         );
     }
 
-    // 2. `physfx schema --list` contains all 21 nodes in deterministic order.
+    // 2. `physfx schema --list` contains all 22 nodes in deterministic order.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list");
     let list_val = parse_stdout_json(&list_out, "schema --list");
@@ -374,7 +375,7 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
     assert_eq!(
         entries.len(),
         ALL_BUILTIN_NODES.len(),
-        "expected 21 nodes from schema --list"
+        "expected 22 nodes from schema --list"
     );
     let listed: Vec<&str> = entries
         .iter()

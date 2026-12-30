@@ -1,0 +1,159 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "v8_muscle_loop",
+    "category": "engine.piston",
+    "description": "Steady-state 5.0L 4-stroke crossplane V8 loop and RTPC sweep patch (PistonEngine1D) with unequal primary headers, dual Helmholtz muffler chambers, SpatialPanner, OutdoorTerrain space, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.0,
+    "seed": 50009,
+    "post_process": {
+      "trim_leading_silence": false,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "rpm": {
+      "default": 2000.0,
+      "min": 600.0,
+      "max": 7500.0,
+      "unit": "rpm",
+      "description": "Steady-state crankshaft speed driving 4-stroke cycle period (120 / RPM s) for cycle-locked loops and RTPC sweeps"
+    },
+    "throttle": {
+      "default": 0.45,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Throttle plate opening scaling combustion blowdown pressure and intake induction growl"
+    },
+    "load": {
+      "default": 0.4,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Engine mechanical torque load deepening exhaust blowdown impulse strength and harmonic bite"
+    },
+    "muffler_damping": {
+      "default": 0.42,
+      "min": 0.05,
+      "max": 1.0,
+      "description": "Acoustic damping across the dual cascaded Helmholtz muffler chambers"
+    }
+  },
+  "nodes": {
+    "engine": {
+      "type": "PistonEngine1D",
+      "config": {
+        "cycle_strokes": 4,
+        "cylinders": 8,
+        "firing_angles_deg": [
+          0.0,
+          90.0,
+          270.0,
+          180.0,
+          450.0,
+          540.0,
+          630.0,
+          360.0
+        ],
+        "displacement_cc": 5000.0,
+        "header_lengths_m": [
+          0.54,
+          0.62,
+          0.58,
+          0.66,
+          0.56,
+          0.64,
+          0.52,
+          0.60
+        ],
+        "muffler_volumes_l": [
+          6.5,
+          11.0
+        ],
+        "oversample_factor": 4
+      },
+      "params": {
+        "rpm": "macros.rpm",
+        "throttle": "macros.throttle",
+        "load": "macros.load",
+        "exhaust_temp_k": "700.0 + 0.045 * macros.rpm + 150.0 * macros.load",
+        "muffler_damping": "macros.muffler_damping",
+        "intake_mix": 0.3,
+        "mech_mix": 0.2,
+        "overrun_pops": 0.0
+      }
+    },
+    "pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": -6.0,
+        "width": 1.12
+      }
+    },
+    "outdoor_space": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "OutdoorTerrain",
+        "terrain_preset": "open_valley"
+      },
+      "params": {
+        "wall_absorption": 0.35,
+        "rt60_s": 0.8,
+        "early_mix": 0.28,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 108.0,
+        "mic_overload": 0.15,
+        "transient_attack": 0.05,
+        "sub_punch_db": 0.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "engine.out",
+      "to": "pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "pan.out",
+      "to": "outdoor_space.in",
+      "gain_db": -10.0
+    },
+    {
+      "from": "pan.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "outdoor_space.out",
+      "to": "master.in",
+      "gain_db": -11.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "pan.out"
+  }
+}
