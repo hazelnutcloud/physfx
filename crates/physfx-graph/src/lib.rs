@@ -4,14 +4,33 @@
 //! expression compiler, DAG topological planner, automatic PDC latency compensation,
 //! and sample-accurate event/automation scheduling.
 
+pub mod automation;
+pub mod compiler;
+pub mod expr_compiler;
+pub mod registry;
+pub mod runtime;
 pub mod schema;
+pub mod validate;
 
 use thiserror::Error;
 
+pub use automation::{AutomationTarget, CompiledAutomationLane, parse_automation_target};
+pub use compiler::{CompileOptions, compile_graph, compile_validated_graph};
+pub use expr_compiler::{CompiledExpr, compile_expr, compile_expr_with_deps, expr_macro_slots};
+pub use registry::{
+    NodeFactory, NodeRegistry, NodeSchemaInfo, ParamSpecMeta, default_registry,
+    levenshtein_distance, suggest_nearest,
+};
+pub use runtime::{CompiledGraph, RuntimeError};
 pub use schema::{
     AutomationCurve, AutomationLane, AutomationPoint, BitDepth, ConnectionSpec, EventSpec,
     JitterDistribution, JitterRule, MacroSpec, NodeInstance, NormalizeConfig, NormalizeMode,
     ParamValue, Patch, PatchMeta, PostProcessConfig, RenderConfig, VariationSpec,
+};
+pub use validate::{
+    CompiledParamExpr, ConnectionDestination, JitterTarget, MAX_PORTS_PER_NODE, MAX_SAMPLE_RATE,
+    MIN_SAMPLE_RATE, ResolvedConnection, ResolvedOutput, ValidatedEvent, ValidatedJitterRule,
+    ValidatedNode, ValidatedPatch, escape_json_pointer, join_json_pointer, validate_patch,
 };
 
 /// Errors emitted during patch parsing, validation, or graph compilation.
@@ -32,22 +51,37 @@ pub enum GraphError {
     },
 }
 
-/// Parses a JSON or TOML patch string into a strictly typed [`Patch`] (`deny_unknown_fields`).
+/// Parses a JSON patch string into a strictly typed [`Patch`] (`deny_unknown_fields`),
+/// extracting exact JSON Pointers and nearest-field typo suggestions on schema errors.
 pub fn parse_patch_json(input: &str) -> Result<Patch, GraphError> {
-    serde_json::from_str(input).map_err(|e| GraphError::SchemaValidation {
-        json_pointer: String::from("/"),
-        message: e.to_string(),
-        suggestion: None,
-    })
+    match serde_json::from_str::<Patch>(input) {
+        Ok(patch) => Ok(patch),
+        Err(err) => {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(input)
+                && let Some(diag) = validate::diagnose_patch_value(&value)
+            {
+                return Err(diag);
+            }
+            Err(validate::fallback_serde_error(err.to_string()))
+        }
+    }
 }
 
-/// Parses a TOML patch string into a strictly typed [`Patch`] (`deny_unknown_fields`).
+/// Parses a TOML patch string into a strictly typed [`Patch`] (`deny_unknown_fields`),
+/// extracting exact JSON Pointers and nearest-field typo suggestions on schema errors.
 pub fn parse_patch_toml(input: &str) -> Result<Patch, GraphError> {
-    toml::from_str(input).map_err(|e| GraphError::SchemaValidation {
-        json_pointer: String::from("/"),
-        message: e.to_string(),
-        suggestion: None,
-    })
+    match toml::from_str::<Patch>(input) {
+        Ok(patch) => Ok(patch),
+        Err(err) => {
+            if let Ok(toml_val) = toml::from_str::<toml::Value>(input)
+                && let Ok(json_val) = serde_json::to_value(toml_val)
+                && let Some(diag) = validate::diagnose_patch_value(&json_val)
+            {
+                return Err(diag);
+            }
+            Err(validate::fallback_serde_error(err.to_string()))
+        }
+    }
 }
 
 /// Generates JSON Schema Draft 2020-12 for the root [`Patch`] format.
