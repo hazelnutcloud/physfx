@@ -344,6 +344,7 @@ fn parallel_batch_render_is_bit_identical_and_writes_complete_manifest() {
         stems: vec!["dry".to_string()],
         write_manifest: true,
         limits: ResourceLimits::default(),
+        ..BatchRequest::default()
     };
 
     let report_a = render_batch(&patch, Some(raw.as_bytes()), &dir_a, &req).expect("batch A");

@@ -20,7 +20,9 @@ use physfx_graph::{
     BitDepth, CompileOptions, GraphError, NodeRegistry, Patch, PostProcessConfig, RuntimeError,
     ValidatedPatch, escape_json_pointer, suggest_nearest,
 };
-use physfx_io::{BextMetadata, CueMarker, IoError, WavBitDepth, WavWriteOptions, sha256_hex};
+use physfx_io::{
+    BextMetadata, CueMarker, IoError, LoopRegion, WavBitDepth, WavWriteOptions, sha256_hex,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::post_process::{
@@ -30,7 +32,7 @@ use crate::validate::check_resource_limits;
 use crate::{EngineError, RenderRequest};
 
 /// Deterministic salt mixed with `patch.render.seed` to derive WAV PCM16 TPDF dither seed.
-const WAV_DITHER_SEED_SALT: u64 = 0x517c_c1b7_2722_0a95;
+pub(crate) const WAV_DITHER_SEED_SALT: u64 = 0x517c_c1b7_2722_0a95;
 
 /// Complete in-memory result of rendering a single patch.
 #[derive(Clone, Debug)]
@@ -338,6 +340,16 @@ pub fn write_render_outputs(
     output: &mut RenderOutput,
     output_path: &Path,
 ) -> Result<WrittenRenderFiles, EngineError> {
+    write_render_outputs_with_loop(patch, output, output_path, None)
+}
+
+/// Shared WAV writer supporting optional `smpl` [`LoopRegion`] embedding on both main and stem WAVs.
+pub(crate) fn write_render_outputs_with_loop(
+    patch: &Patch,
+    output: &mut RenderOutput,
+    output_path: &Path,
+    loop_region: Option<&LoopRegion>,
+) -> Result<WrittenRenderFiles, EngineError> {
     let wav_bit_depth = to_wav_bit_depth(output.bit_depth);
     let dither_seed = output.seed ^ WAV_DITHER_SEED_SALT;
 
@@ -361,7 +373,7 @@ pub fn write_render_outputs(
         sample_rate: output.sample_rate,
         channels: main_channels,
         bit_depth: wav_bit_depth,
-        loop_region: None,
+        loop_region: loop_region.cloned(),
         cue_markers: vec![CueMarker {
             id: 1,
             sample_offset: main_peak_sample,
@@ -390,7 +402,7 @@ pub fn write_render_outputs(
             sample_rate: output.sample_rate,
             channels: stem_channels,
             bit_depth: wav_bit_depth,
-            loop_region: None,
+            loop_region: loop_region.cloned(),
             cue_markers: vec![CueMarker {
                 id: 1,
                 sample_offset: stem_peak_sample,
@@ -432,7 +444,7 @@ pub fn write_render_plot_with_options(
     Ok(())
 }
 
-fn resolve_output_domain(
+pub(crate) fn resolve_output_domain(
     patch: &Patch,
     registry: &NodeRegistry,
     output_name: &str,
@@ -448,7 +460,7 @@ fn resolve_output_domain(
         .map(|p| p.domain)
 }
 
-fn resolve_reference_mic_sensitivity_spl_db(
+pub(crate) fn resolve_reference_mic_sensitivity_spl_db(
     patch: &Patch,
     resolved_node_params: &BTreeMap<String, BTreeMap<String, f64>>,
 ) -> f64 {
@@ -490,7 +502,7 @@ fn resolve_reference_mic_sensitivity_spl_db(
 /// Converts a calibrated `SignalDomain::PressurePa` stem buffer to `LineDbfs` using `1 / ref_pa`
 /// and applies an attenuate-only peak-safe headroom guard against `ceiling_lin` so integer PCM
 /// exports never hard-clip while naturally quieter stems retain their exact mic-calibrated level.
-fn calibrate_pressure_stem(channels: &mut [Vec<f32>], ref_pa: f64, ceiling_lin: f64) {
+pub(crate) fn calibrate_pressure_stem(channels: &mut [Vec<f32>], ref_pa: f64, ceiling_lin: f64) {
     if channels.is_empty() || !ref_pa.is_finite() || ref_pa <= 0.0 {
         return;
     }
@@ -510,7 +522,7 @@ fn calibrate_pressure_stem(channels: &mut [Vec<f32>], ref_pa: f64, ceiling_lin: 
     apply_linear_gain(channels, gain);
 }
 
-fn compute_physical_arrival_delay_s(
+pub(crate) fn compute_physical_arrival_delay_s(
     patch: &Patch,
     resolved_node_params: &BTreeMap<String, BTreeMap<String, f64>>,
 ) -> Option<f64> {
@@ -594,7 +606,7 @@ fn channel_count_from_len(len: usize) -> Result<ChannelCount, EngineError> {
     }
 }
 
-fn append_slice_converted(
+pub(crate) fn append_slice_converted(
     dst: &mut [Vec<f32>],
     target_channels: ChannelCount,
     src: AudioSlice<'_>,
@@ -627,7 +639,12 @@ fn append_slice_converted(
     }
 }
 
-fn append_slice_raw(dst: &mut [Vec<f32>], src: AudioSlice<'_>, start: usize, end: usize) {
+pub(crate) fn append_slice_raw(
+    dst: &mut [Vec<f32>],
+    src: AudioSlice<'_>,
+    start: usize,
+    end: usize,
+) {
     match src {
         AudioSlice::Mono(l) => {
             dst[0].extend_from_slice(&l[start..end]);
@@ -639,7 +656,7 @@ fn append_slice_raw(dst: &mut [Vec<f32>], src: AudioSlice<'_>, start: usize, end
     }
 }
 
-fn map_runtime_error(err: RuntimeError) -> EngineError {
+pub(crate) fn map_runtime_error(err: RuntimeError) -> EngineError {
     match err {
         RuntimeError::NumericalInstability {
             node_id,

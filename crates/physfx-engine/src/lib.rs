@@ -4,6 +4,8 @@
 
 pub mod analyze;
 pub mod batch;
+pub mod loop_render;
+pub mod optimize;
 pub mod post_process;
 pub mod render;
 pub mod validate;
@@ -20,10 +22,16 @@ use thiserror::Error;
 
 pub use analyze::{AnalyzeFileRequest, analyze_audio_file};
 pub use batch::{
-    BatchReport, BatchRequest, BatchVariationSummary, render_batch, render_batch_with_registry,
-    sanitize_filename_stem,
+    BatchReport, BatchRequest, BatchVariationSummary, LoopSweepConfig, SweepAxis, render_batch,
+    render_batch_with_registry, sanitize_filename_stem,
 };
-pub use physfx_analysis::PlotOptions;
+pub use loop_render::{
+    LoopCycleSource, LoopOutput, LoopRequest, midi_note_and_pitch_fraction_from_hz, render_loop,
+    render_loop_with_registry, write_loop_outputs,
+};
+pub use optimize::{OptimizeReport, OptimizeRequest, optimize_patch, optimize_patch_with_registry};
+pub use physfx_analysis::{PlotOptions, ReferenceDiff};
+pub use physfx_io::LoopRegion;
 pub use post_process::{ProcessedAudio, apply_post_process};
 pub use render::{
     RenderOutput, WrittenRenderFiles, render_patch, render_patch_with_registry, stem_output_path,
