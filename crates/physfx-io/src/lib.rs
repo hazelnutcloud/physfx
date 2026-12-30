@@ -1,13 +1,26 @@
 #![forbid(unsafe_code)]
 
-//! `physfx-io`: Custom RIFF/WAV writer (`fmt `, `data`, `smpl`, `bext`, `cue `),
-//! unified audio decoding (`symphonia`) + offline SRC (`rubato`), and `manifest.json` export.
+//! `physfx-io`: Custom RIFF/WAV writer (`fmt `, `fact`, `bext`, `data`, `smpl`, `cue `,
+//! `LIST/adtl/labl`), unified audio decoding (`symphonia`) + offline SRC (`rubato`),
+//! pure-Rust SHA-256, and `manifest.json` export.
 
 use std::collections::BTreeMap;
 
 use physfx_core::signal::{ChannelCount, SampleRate};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub mod decode;
+pub mod manifest;
+pub mod wav;
+
+pub use decode::{
+    DecodedAudio, RiffChunkRecord, WavBextInfo, WavChunkInfo, WavCuePointInfo, WavFormatInfo,
+    WavLabelInfo, WavSampleLoopInfo, WavSmplInfo, inspect_wav_chunks, read_audio_bytes,
+    read_audio_file, resample_audio,
+};
+pub use manifest::{read_manifest, sha256, sha256_hex, write_manifest};
+pub use wav::{write_wav_file, write_wav_to_writer};
 
 #[derive(Debug, Error)]
 pub enum IoError {
@@ -17,6 +30,12 @@ pub enum IoError {
     UnsupportedFormat(String),
     #[error("decode error: {0}")]
     Decode(String),
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+    #[error("resample error: {0}")]
+    Resample(String),
+    #[error("serialization error: {0}")]
+    Serialize(#[from] serde_json::Error),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,7 +46,7 @@ pub enum WavBitDepth {
     F32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopRegion {
     pub start_sample: u32,
     pub end_sample: u32,
@@ -35,14 +54,14 @@ pub struct LoopRegion {
     pub midi_pitch_fraction: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CueMarker {
     pub id: u32,
     pub sample_offset: u32,
     pub label: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BextMetadata {
     pub description: String,
     pub originator: String,
