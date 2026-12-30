@@ -63,7 +63,7 @@ fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
     assert_eq!(validated.topo_order, vec!["src", "fx", "bus"]);
 
     let defaults = default_registry();
-    assert_eq!(defaults.len(), 21);
+    assert_eq!(defaults.len(), 22);
     for expected in [
         "FriedlanderBlast",
         "BallisticNWave",
@@ -76,6 +76,7 @@ fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
         "MinnaertBubbleStream",
         "RotorBladeBank",
         "TurbineSpool",
+        "PistonEngine1D",
         "AtmosphericPropagation",
         "AcousticSpace",
         "SpatialPanner",

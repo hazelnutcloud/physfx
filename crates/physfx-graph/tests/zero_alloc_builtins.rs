@@ -1,10 +1,12 @@
 //! Dedicated single-test binary enforcing **ZERO heap allocations** inside
-//! `CompiledGraph::process_block` across a full real-node Phase 1 + Phase 2 + Phase 3A DAG
-//! containing ALL 21 built-in DSP node types (plus both `AcousticSpace` modes):
+//! `CompiledGraph::process_block` across a full real-node Phase 1 + Phase 2 + Phase 3A + Phase 3B
+//! DAG containing ALL 22 built-in DSP node types (plus both `AcousticSpace` modes):
 //! `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`, `ContactExciter`,
 //! `ModalBank`, `CoupledFrictionModal`, `AeolianWhoosh`, `ElectricArc`,
 //! `MinnaertBubbleStream` (under saturated voice-pool stealing), `RotorBladeBank`,
 //! `TurbineSpool` (with supersonic buzz-saw MPTs, BBSAN, afterburner & surge),
+//! `PistonEngine1D` (4x oversampled 8-cylinder crossplane V8 with waveguide manifold,
+//! Helmholtz mufflers, RPM sweep, hot-gas temperature shift, and throttle lift-off overrun pops),
 //! `AtmosphericPropagation`, `SpatialPanner`, `AcousticSpace` (`OutdoorTerrain` &
 //! `IndoorShoebox`), `GameFeelMaster`, `utility.Oscillator`, `utility.Noise`,
 //! `utility.Filter`, `utility.Envelope`, `utility.Waveshaper`, and
@@ -54,11 +56,11 @@ fn assert_zero_allocs<F: FnOnce()>(label: &str, f: F) {
 }
 
 #[test]
-fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
+fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let json = r#"{
       "schema_version": "2.0",
       "meta": {
-        "name": "zero_alloc_all_21_builtins",
+        "name": "zero_alloc_all_22_builtins",
         "category": "test"
       },
       "render": {
@@ -152,6 +154,30 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
           "points": [
             { "time_s": 0.0, "value": 1800.0, "curve": "linear" },
             { "time_s": 0.06, "value": 2000.0, "curve": "smoothstep" }
+          ]
+        },
+        {
+          "target": "nodes.engine.params.rpm",
+          "points": [
+            { "time_s": 0.0, "value": 3600.0, "curve": "linear" },
+            { "time_s": 0.03, "value": 5200.0, "curve": "smoothstep" },
+            { "time_s": 0.08, "value": 4200.0, "curve": "linear" }
+          ]
+        },
+        {
+          "target": "nodes.engine.params.throttle",
+          "points": [
+            { "time_s": 0.0, "value": 0.85, "curve": "linear" },
+            { "time_s": 0.02, "value": 0.9, "curve": "linear" },
+            { "time_s": 0.03, "value": 0.0, "curve": "linear" },
+            { "time_s": 0.08, "value": 0.0, "curve": "linear" }
+          ]
+        },
+        {
+          "target": "nodes.engine.params.exhaust_temp_k",
+          "points": [
+            { "time_s": 0.0, "value": 850.0, "curve": "linear" },
+            { "time_s": 0.06, "value": 1050.0, "curve": "smoothstep" }
           ]
         }
       ],
@@ -272,6 +298,26 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
             "pressure_scale_pa": 2.5
           }
         },
+        "engine": {
+          "type": "PistonEngine1D",
+          "config": {
+            "cycle_strokes": 4,
+            "cylinders": 8,
+            "displacement_cc": 5000.0,
+            "muffler_volumes_l": [6.0, 10.0],
+            "oversample_factor": 4
+          },
+          "params": {
+            "rpm": 3600.0,
+            "throttle": 0.85,
+            "load": "0.2 + 0.6 * macros.punch",
+            "exhaust_temp_k": 850.0,
+            "muffler_damping": 0.4,
+            "intake_mix": 0.35,
+            "mech_mix": 0.25,
+            "overrun_pops": 0.85
+          }
+        },
         "osc": {
           "type": "utility.Oscillator",
           "config": { "waveform": "Saw", "oversample_factor": 2 },
@@ -361,6 +407,7 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
         { "from": "rotor.out", "to": "air.in", "gain_db": -3.0 },
         { "from": "turbine.out", "to": "air.in", "gain_db": -6.0 },
         { "from": "bubbles.out", "to": "air.in", "gain_db": 0.0 },
+        { "from": "engine.out", "to": "air.in", "gain_db": -3.0 },
         { "from": "air.out", "to": "panner.in", "gain_db": 0.0 },
         { "from": "nwave.out", "to": "panner.in", "gain_db": 0.0 },
         { "from": "shaper.out", "to": "panner.in", "gain_db": -6.0 },
@@ -375,34 +422,36 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
         "dry_blast": "blast.out",
         "shaped": "shaper.out",
         "tail": "space_outdoor.out",
-        "bubbles": "bubbles.out"
+        "bubbles": "bubbles.out",
+        "engine": "engine.out"
       }
     }"#;
 
     let reg = default_registry();
-    assert_eq!(reg.len(), 21);
+    assert_eq!(reg.len(), 22);
 
     let patch = parse_patch_json(json).unwrap();
-    // Verify the test patch genuinely exercises every single one of the 21 registered node types.
+    // Verify the test patch genuinely exercises every single one of the 22 registered node types.
     let used_types: BTreeSet<&str> = patch.nodes.values().map(|n| n.node_type.as_str()).collect();
     let reg_types: BTreeSet<&str> = reg.node_types().collect();
     assert_eq!(
         used_types, reg_types,
-        "zero-alloc graph must cover all 21 registered built-in node types"
+        "zero-alloc graph must cover all 22 registered built-in node types"
     );
 
     let mut graph = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
     // Exact multi-branch PDC latency accounting:
-    // - friction (23) / arc (23) -> air (in=23, out=23)
+    // - friction (23) / arc (23) / engine (X4 = 23) -> air (in=23, out=23)
     // - osc (15) -> filter (in=15, out=15) -> shaper (+23 = 38)
     // - panner (in=max(23, 0, 38)=38, out=38) -> spaces (38) -> master (+119 = 157)
+    assert_eq!(graph.node_pdc_out_latency("engine"), Some(23));
     assert_eq!(graph.node_pdc_in_latency("air"), Some(23));
     assert_eq!(graph.node_pdc_in_latency("panner"), Some(38));
     assert_eq!(graph.total_pdc_latency_samples(), 15 + 23 + 23 + 96);
     assert!(graph.physical_arrival_delay_s().is_some());
 
-    // Multi-PeriodicSource selection: rotor (320 RPM -> 0.1875 s) > turbine (4800 RPM -> 0.0125 s).
+    // Multi-PeriodicSource selection: rotor (320 RPM -> 0.1875 s) > engine (3600 RPM 4-stroke -> 0.0333 s) > turbine (4800 RPM -> 0.0125 s).
     let expected_period = 60.0 / 320.0;
     assert!(
         (graph.fundamental_period_s().unwrap() - expected_period).abs() < 1e-12,
@@ -415,13 +464,15 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let shaped_idx = graph.output_index("shaped").unwrap();
     let tail_idx = graph.output_index("tail").unwrap();
     let bubbles_idx = graph.output_index("bubbles").unwrap();
+    let engine_idx = graph.output_index("engine").unwrap();
 
     let mut max_abs = 0.0f32;
     let mut bubbles_peak = 0.0f32;
-    // 64 blocks * 64 frames = 4096 frames (~85.3 ms): at 1800..2000 Hz bubble rate against
-    // max_voices = 32 (~160+ bubble spawns), this thoroughly saturates the voice pool and
-    // exercises deterministic voice stealing on the hot path with zero heap allocations.
-    assert_zero_allocs("all-21-builtins CompiledGraph::process_block", || {
+    let mut engine_peak = 0.0f32;
+    // 64 blocks * 64 frames = 4096 frames (~85.3 ms): saturates MinnaertBubbleStream voice
+    // stealing and runs 4x oversampled 8-cylinder PistonEngine1D through RPM ramp, hot-gas
+    // temperature sweep, and throttle lift-off overrun pops with zero heap allocations.
+    assert_zero_allocs("all-22-builtins CompiledGraph::process_block", || {
         for block in 0..64 {
             if block == 8 {
                 graph.set_macro_by_slot(barrel_slot, 0.65).unwrap();
@@ -432,11 +483,13 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
             let shaped = graph.output_by_index(shaped_idx).unwrap();
             let tail = graph.output_by_index(tail_idx).unwrap();
             let bubbles = graph.output_by_index(bubbles_idx).unwrap();
+            let engine = graph.output_by_index(engine_idx).unwrap();
             assert_eq!(main.frames(), 64);
             assert_eq!(dry.frames(), 64);
             assert_eq!(shaped.frames(), 64);
             assert_eq!(tail.frames(), 64);
             assert_eq!(bubbles.frames(), 64);
+            assert_eq!(engine.frames(), 64);
             if let AudioSlice::Stereo(l, r) = main {
                 for (&sl, &sr) in l.iter().zip(r.iter()) {
                     let m = sl.abs().max(sr.abs());
@@ -453,6 +506,14 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
                     }
                 }
             }
+            if let AudioSlice::Mono(e) = engine {
+                for &se in e {
+                    let a = se.abs();
+                    if a > engine_peak {
+                        engine_peak = a;
+                    }
+                }
+            }
         }
         let _ = graph.physical_arrival_delay_s();
         let _ = graph.fundamental_period_s();
@@ -464,5 +525,9 @@ fn all_21_builtin_nodes_process_block_performs_zero_heap_allocations() {
     assert!(
         bubbles_peak > 0.1,
         "expected active saturated MinnaertBubbleStream stem, peak={bubbles_peak}"
+    );
+    assert!(
+        engine_peak > 0.1,
+        "expected active 4x oversampled 8-cyl PistonEngine1D stem, peak={engine_peak}"
     );
 }

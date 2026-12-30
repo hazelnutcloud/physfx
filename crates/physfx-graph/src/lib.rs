@@ -18,8 +18,8 @@ use thiserror::Error;
 
 pub use automation::{AutomationTarget, CompiledAutomationLane, parse_automation_target};
 pub use builtins::{
-    register_all_builtins, register_phase1_builtins, register_phase2_builtins,
-    register_phase3a_builtins,
+    PistonEngine1DFactory, register_all_builtins, register_phase1_builtins,
+    register_phase2_builtins, register_phase3a_builtins, register_phase3b_builtins,
 };
 pub use compiler::{CompileOptions, compile_graph, compile_validated_graph};
 pub use expr_compiler::{CompiledExpr, compile_expr, compile_expr_with_deps, expr_macro_slots};

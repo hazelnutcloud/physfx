@@ -1,7 +1,7 @@
 //! End-to-end Phase 3A integration tests exercising the 3 new built-in DSP nodes
 //! (`RotorBladeBank`, `TurbineSpool`, `MinnaertBubbleStream`) through `default_registry()`,
 //! multi-`PeriodicSource` maximum-period locking (`CompiledGraph::fundamental_period_s`),
-//! full 21-node Draft 2020-12 JSON Schema & `param_id`/`set_param_by_id` parity, and strict
+//! full 22-node Draft 2020-12 JSON Schema & `param_id`/`set_param_by_id` parity, and strict
 //! init-time config range validation & RFC 6901 JSON Pointer Levenshtein typo diagnostics.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,13 +11,14 @@ use physfx_core::signal::AudioSlice;
 use physfx_graph::{
     CompiledGraph, GraphError, NodeRegistry, all_node_descriptors, all_nodes_json_schema,
     default_registry, full_schema_bundle, parse_patch_json, register_all_builtins,
-    register_phase1_builtins, register_phase2_builtins, register_phase3a_builtins, validate_patch,
+    register_phase1_builtins, register_phase2_builtins, register_phase3a_builtins,
+    register_phase3b_builtins, validate_patch,
 };
 use serde_json::{Value, json};
 
 const PHASE3A_NODES: [&str; 3] = ["RotorBladeBank", "TurbineSpool", "MinnaertBubbleStream"];
 
-const ALL_21_NODES: [&str; 21] = [
+const ALL_BUILTIN_NODES: [&str; 22] = [
     "FriedlanderBlast",
     "BallisticNWave",
     "FireballTurbulence",
@@ -29,6 +30,7 @@ const ALL_21_NODES: [&str; 21] = [
     "MinnaertBubbleStream",
     "RotorBladeBank",
     "TurbineSpool",
+    "PistonEngine1D",
     "AtmosphericPropagation",
     "AcousticSpace",
     "SpatialPanner",
@@ -836,12 +838,12 @@ fn all_3_phase3a_nodes_report_exact_json_pointers_typo_hints_and_range_errors() 
 }
 
 // ============================================================================
-// 5. Full 21-Node Schema Parity, Descriptors & param_id / set_param_by_id
+// 5. Full 22-Node Schema Parity, Descriptors & param_id / set_param_by_id
 // ============================================================================
 
 #[test]
-fn full_21_node_registry_schema_descriptor_and_param_id_parity() {
-    // Individual phase registration helpers sum cleanly to 10 + 8 + 3 = 21.
+fn full_22_node_registry_schema_descriptor_and_param_id_parity() {
+    // Individual phase registration helpers sum cleanly to 10 + 8 + 3 + 1 = 22.
     let mut r_p1 = NodeRegistry::new();
     register_phase1_builtins(&mut r_p1);
     assert_eq!(r_p1.len(), 10);
@@ -860,27 +862,32 @@ fn full_21_node_registry_schema_descriptor_and_param_id_parity() {
         );
     }
 
+    let mut r_p3b = NodeRegistry::new();
+    register_phase3b_builtins(&mut r_p3b);
+    assert_eq!(r_p3b.len(), 1);
+    assert!(r_p3b.contains("PistonEngine1D"));
+
     let mut r_all = NodeRegistry::new();
     register_all_builtins(&mut r_all);
-    assert_eq!(r_all.len(), 21);
+    assert_eq!(r_all.len(), 22);
 
     let reg = default_registry();
-    assert_eq!(reg.len(), 21);
+    assert_eq!(reg.len(), 22);
 
     // Deterministic descriptor parity between all_node_descriptors() and default_registry().descriptors().
     let catalog_a = all_node_descriptors();
     let catalog_b = all_node_descriptors();
-    assert_eq!(catalog_a.len(), 21);
+    assert_eq!(catalog_a.len(), 22);
     let catalog_names_a: Vec<&str> = catalog_a.iter().map(|d| d.type_name).collect();
     let catalog_names_b: Vec<&str> = catalog_b.iter().map(|d| d.type_name).collect();
     assert_eq!(catalog_names_a, catalog_names_b);
 
     let reg_descs_a: Vec<&str> = reg.descriptors().iter().map(|d| d.type_name).collect();
     let reg_descs_b: Vec<&str> = reg.descriptors().iter().map(|d| d.type_name).collect();
-    assert_eq!(reg_descs_a.len(), 21);
+    assert_eq!(reg_descs_a.len(), 22);
     assert_eq!(reg_descs_a, reg_descs_b);
 
-    let expected_set: BTreeSet<&str> = ALL_21_NODES.into_iter().collect();
+    let expected_set: BTreeSet<&str> = ALL_BUILTIN_NODES.into_iter().collect();
     let catalog_set: BTreeSet<&str> = catalog_names_a.into_iter().collect();
     let reg_set: BTreeSet<&str> = reg_descs_a.into_iter().collect();
     assert_eq!(catalog_set, expected_set);
@@ -898,27 +905,27 @@ fn full_21_node_registry_schema_descriptor_and_param_id_parity() {
     assert_eq!(r_cfg["blade_radius_m"]["maximum"], 25.0);
     assert_eq!(r_cfg["blade_radius_m"]["default"], 5.5);
 
-    // Combined schemas cover all 21 nodes deterministically.
+    // Combined schemas cover all 22 nodes deterministically.
     let all_nodes = all_nodes_json_schema(&reg);
     assert_eq!(all_nodes, reg.all_nodes_json_schema());
     assert_eq!(
         all_nodes["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 21);
-    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 21);
-    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 22); // ExprString + 21 nodes
+    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 22);
+    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 22);
+    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 23); // ExprString + 22 nodes
 
     let bundle = full_schema_bundle(&reg);
     assert_eq!(
         bundle["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 21);
+    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 22);
 
-    // Verify all 21 nodes have complete Draft 2020-12 schemas and matching runtime
+    // Verify all 22 nodes have complete Draft 2020-12 schemas and matching runtime
     // `param_id` + `set_param_by_id` across every declared `ParamSpecMeta`.
-    for node_name in ALL_21_NODES {
+    for node_name in ALL_BUILTIN_NODES {
         let schema = reg
             .node_json_schema(node_name)
             .unwrap_or_else(|| panic!("missing schema for `{node_name}`"));
@@ -984,7 +991,7 @@ fn full_21_node_registry_schema_descriptor_and_param_id_parity() {
         }
     }
 
-    // Verify all_nodes_json_schema keys match exact sorted order of ALL_21_NODES.
+    // Verify all_nodes_json_schema keys match exact sorted order of ALL_BUILTIN_NODES.
     let expected_sorted: Vec<&str> = expected_set.iter().copied().collect();
     let schema_keys: Vec<&str> = all_nodes["nodes"]
         .as_object()

@@ -1,10 +1,10 @@
-//! Built-in Phase 1 + Phase 2 + Phase 3A DSP node factories wired into [`crate::default_registry`].
+//! Built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B DSP node factories wired into [`crate::default_registry`].
 //!
-//! Registers all 21 built-in nodes:
-//! - Physics (11): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
+//! Registers all 22 built-in nodes:
+//! - Physics (12): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
 //!   `ModalBank`, `ContactExciter`, `CoupledFrictionModal`,
 //!   `AeolianWhoosh`, `ElectricArc`, `MinnaertBubbleStream`,
-//!   `RotorBladeBank`, `TurbineSpool`
+//!   `RotorBladeBank`, `TurbineSpool`, `PistonEngine1D`
 //! - Environment & Spatial (3): `AtmosphericPropagation`, `AcousticSpace`, `SpatialPanner`
 //! - Mastering (1): `GameFeelMaster`
 //! - Utilities (6): `utility.Oscillator`, `utility.Noise`, `utility.Filter`,
@@ -51,7 +51,10 @@ use physfx_physics::blasts::{
     FriedlanderBlastParams, MAX_TURBULENCE_BANDS, MIN_TURBULENCE_BANDS,
 };
 use physfx_physics::engines::{
-    MAX_FAN_BLADES, MAX_ROTOR_BLADES, MIN_FAN_BLADES, MIN_ROTOR_BLADES,
+    MAX_CYLINDERS, MAX_DISPLACEMENT_CC, MAX_FAN_BLADES, MAX_HEADER_LENGTH_M, MAX_MUFFLER_CHAMBERS,
+    MAX_MUFFLER_VOLUME_L, MAX_ROTOR_BLADES, MIN_CYLINDERS, MIN_DISPLACEMENT_CC, MIN_FAN_BLADES,
+    MIN_HEADER_LENGTH_M, MIN_MUFFLER_VOLUME_L, MIN_ROTOR_BLADES, PISTON_ENGINE_1D_DESCRIPTOR,
+    PISTON_ENGINE_1D_PARAMS, PistonEngine1D, PistonEngine1DConfig, PistonEngine1DParams,
     ROTOR_BLADE_BANK_DESCRIPTOR, ROTOR_BLADE_BANK_PARAMS, RotorBladeBank, RotorBladeBankConfig,
     RotorBladeBankParams, TURBINE_SPOOL_DESCRIPTOR, TURBINE_SPOOL_PARAMS, TurbineSpool,
     TurbineSpoolConfig, TurbineSpoolParams,
@@ -113,11 +116,17 @@ pub fn register_phase3a_builtins(registry: &mut NodeRegistry) {
         .register(MinnaertBubbleStreamFactory);
 }
 
-/// Registers all 21 built-in Phase 1 + Phase 2 + Phase 3A DSP nodes into `registry`.
+/// Registers the Phase 3B built-in DSP node (`PistonEngine1D`) into `registry`.
+pub fn register_phase3b_builtins(registry: &mut NodeRegistry) {
+    registry.register(PistonEngine1DFactory);
+}
+
+/// Registers all 22 built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B DSP nodes into `registry`.
 pub fn register_all_builtins(registry: &mut NodeRegistry) {
     register_phase1_builtins(registry);
     register_phase2_builtins(registry);
     register_phase3a_builtins(registry);
+    register_phase3b_builtins(registry);
 }
 
 // ============================================================================
@@ -3072,6 +3081,378 @@ impl NodeFactory for MinnaertBubbleStreamFactory {
         };
         let node = MinnaertBubbleStream::new(cfg, params)
             .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 22. PistonEngine1D (Phase 3B)
+// ============================================================================
+
+static PISTON_ENGINE_1D_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const PISTON_ENGINE_1D_CONFIG_KEYS: &[&str] = &[
+    "cycle_strokes",
+    "cylinders",
+    "firing_angles_deg",
+    "displacement_cc",
+    "header_lengths_m",
+    "muffler_volumes_l",
+    "oversample_factor",
+];
+
+/// Built-in factory for [`PistonEngine1D`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PistonEngine1DFactory;
+
+impl PistonEngine1DFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&PISTON_ENGINE_1D_PARAM_SPECS, &PISTON_ENGINE_1D_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<PistonEngine1DConfig, GraphError> {
+        let node_type = PISTON_ENGINE_1D_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            PISTON_ENGINE_1D_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+
+        let cycle_strokes: u8 = if let Some(strokes) = config.get("cycle_strokes") {
+            let ptr = config_pointer(node_id, &["cycle_strokes"]);
+            match strokes.as_u64() {
+                Some(2) => 2,
+                Some(4) => 4,
+                Some(other) => {
+                    let suggestion = if other.abs_diff(2) < other.abs_diff(4) {
+                        Some("2".to_string())
+                    } else {
+                        Some("4".to_string())
+                    };
+                    return Err(GraphError::SchemaValidation {
+                        json_pointer: ptr,
+                        message: format!(
+                            "invalid `cycle_strokes` {other} on `{node_type}`; expected 2 or 4"
+                        ),
+                        suggestion,
+                    });
+                }
+                None => {
+                    return Err(GraphError::SchemaValidation {
+                        json_pointer: ptr,
+                        message: format!(
+                            "invalid type for `cycle_strokes` on `{node_type}`; expected integer 2 or 4"
+                        ),
+                        suggestion: Some("4".to_string()),
+                    });
+                }
+            }
+        } else {
+            4
+        };
+
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "cylinders",
+            MIN_CYLINDERS as u64,
+            MAX_CYLINDERS as u64,
+            Some("8"),
+        )?;
+        let cylinders: usize = config
+            .get("cylinders")
+            .and_then(Value::as_u64)
+            .map(|n| n as usize)
+            .unwrap_or(8);
+
+        let cycle_deg = 360.0 * ((cycle_strokes as f64) * 0.5);
+
+        if let Some(angles_val) = config.get("firing_angles_deg") {
+            let angles_ptr = config_pointer(node_id, &["firing_angles_deg"]);
+            let Some(arr) = angles_val.as_array() else {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: angles_ptr,
+                    message: format!(
+                        "invalid type for `firing_angles_deg` on `{node_type}`: expected array of numbers in [0.0..{cycle_deg})"
+                    ),
+                    suggestion: None,
+                });
+            };
+            if !arr.is_empty() {
+                if arr.len() != cylinders {
+                    return Err(GraphError::SchemaValidation {
+                        json_pointer: angles_ptr,
+                        message: format!(
+                            "`firing_angles_deg` length {} on `{node_type}` must match `cylinders` ({cylinders})",
+                            arr.len()
+                        ),
+                        suggestion: None,
+                    });
+                }
+                for (idx, elem) in arr.iter().enumerate() {
+                    let idx_s = idx.to_string();
+                    let elem_ptr = config_pointer(node_id, &["firing_angles_deg", &idx_s]);
+                    match elem.as_f64() {
+                        Some(ang) if ang.is_finite() && (0.0..cycle_deg).contains(&ang) => {}
+                        Some(ang) => {
+                            return Err(GraphError::SchemaValidation {
+                                json_pointer: elem_ptr,
+                                message: format!(
+                                    "`firing_angles_deg[{idx}]` = {ang} on `{node_type}` is outside valid bounds [0.0..{cycle_deg}) for {cycle_strokes}-stroke cycle"
+                                ),
+                                suggestion: None,
+                            });
+                        }
+                        None => {
+                            return Err(GraphError::SchemaValidation {
+                                json_pointer: elem_ptr,
+                                message: format!(
+                                    "invalid type for `firing_angles_deg[{idx}]` on `{node_type}`: expected finite number in [0.0..{cycle_deg})"
+                                ),
+                                suggestion: None,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        check_f64_range_field(
+            node_type,
+            node_id,
+            config,
+            "displacement_cc",
+            MIN_DISPLACEMENT_CC,
+            MAX_DISPLACEMENT_CC,
+        )?;
+
+        if let Some(headers_val) = config.get("header_lengths_m") {
+            let headers_ptr = config_pointer(node_id, &["header_lengths_m"]);
+            let Some(arr) = headers_val.as_array() else {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: headers_ptr,
+                    message: format!(
+                        "invalid type for `header_lengths_m` on `{node_type}`: expected array of numbers in [{MIN_HEADER_LENGTH_M}..={MAX_HEADER_LENGTH_M}]"
+                    ),
+                    suggestion: None,
+                });
+            };
+            if !arr.is_empty() {
+                if arr.len() != cylinders {
+                    return Err(GraphError::SchemaValidation {
+                        json_pointer: headers_ptr,
+                        message: format!(
+                            "`header_lengths_m` length {} on `{node_type}` must match `cylinders` ({cylinders})",
+                            arr.len()
+                        ),
+                        suggestion: None,
+                    });
+                }
+                for (idx, elem) in arr.iter().enumerate() {
+                    let idx_s = idx.to_string();
+                    let elem_ptr = config_pointer(node_id, &["header_lengths_m", &idx_s]);
+                    match elem.as_f64() {
+                        Some(len)
+                            if len.is_finite()
+                                && (MIN_HEADER_LENGTH_M..=MAX_HEADER_LENGTH_M).contains(&len) => {}
+                        Some(len) => {
+                            return Err(GraphError::SchemaValidation {
+                                json_pointer: elem_ptr,
+                                message: format!(
+                                    "`header_lengths_m[{idx}]` = {len} on `{node_type}` is outside valid bounds [{MIN_HEADER_LENGTH_M}..={MAX_HEADER_LENGTH_M}]"
+                                ),
+                                suggestion: None,
+                            });
+                        }
+                        None => {
+                            return Err(GraphError::SchemaValidation {
+                                json_pointer: elem_ptr,
+                                message: format!(
+                                    "invalid type for `header_lengths_m[{idx}]` on `{node_type}`: expected finite number in [{MIN_HEADER_LENGTH_M}..={MAX_HEADER_LENGTH_M}]"
+                                ),
+                                suggestion: None,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(mufflers_val) = config.get("muffler_volumes_l") {
+            let mufflers_ptr = config_pointer(node_id, &["muffler_volumes_l"]);
+            let Some(arr) = mufflers_val.as_array() else {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: mufflers_ptr,
+                    message: format!(
+                        "invalid type for `muffler_volumes_l` on `{node_type}`: expected array of up to {MAX_MUFFLER_CHAMBERS} numbers in [{MIN_MUFFLER_VOLUME_L}..={MAX_MUFFLER_VOLUME_L}]"
+                    ),
+                    suggestion: None,
+                });
+            };
+            if arr.len() > MAX_MUFFLER_CHAMBERS {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: mufflers_ptr,
+                    message: format!(
+                        "`muffler_volumes_l` length {} on `{node_type}` exceeds maximum {MAX_MUFFLER_CHAMBERS}",
+                        arr.len()
+                    ),
+                    suggestion: None,
+                });
+            }
+            for (idx, elem) in arr.iter().enumerate() {
+                let idx_s = idx.to_string();
+                let elem_ptr = config_pointer(node_id, &["muffler_volumes_l", &idx_s]);
+                match elem.as_f64() {
+                    Some(vol)
+                        if vol.is_finite()
+                            && (MIN_MUFFLER_VOLUME_L..=MAX_MUFFLER_VOLUME_L).contains(&vol) => {}
+                    Some(vol) => {
+                        return Err(GraphError::SchemaValidation {
+                            json_pointer: elem_ptr,
+                            message: format!(
+                                "`muffler_volumes_l[{idx}]` = {vol} on `{node_type}` is outside valid bounds [{MIN_MUFFLER_VOLUME_L}..={MAX_MUFFLER_VOLUME_L}]"
+                            ),
+                            suggestion: None,
+                        });
+                    }
+                    None => {
+                        return Err(GraphError::SchemaValidation {
+                            json_pointer: elem_ptr,
+                            message: format!(
+                                "invalid type for `muffler_volumes_l[{idx}]` on `{node_type}`: expected finite number in [{MIN_MUFFLER_VOLUME_L}..={MAX_MUFFLER_VOLUME_L}]"
+                            ),
+                            suggestion: None,
+                        });
+                    }
+                }
+            }
+        }
+
+        check_oversample_field(node_type, node_id, config)?;
+
+        let cfg: PistonEngine1DConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for PistonEngine1DFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &PISTON_ENGINE_1D_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time engine geometry, firing schedule, exhaust manifold header lengths, Helmholtz muffler chamber volumes, and oversampling configuration for PistonEngine1D.",
+                "additionalProperties": false,
+                "properties": {
+                    "cycle_strokes": {
+                        "type": "integer",
+                        "enum": [2, 4],
+                        "default": 4,
+                        "description": "Engine operating cycle in strokes (2 for 2-stroke 360 deg cycle, 4 for 4-stroke 720 deg cycle)."
+                    },
+                    "cylinders": {
+                        "type": "integer",
+                        "minimum": MIN_CYLINDERS,
+                        "maximum": MAX_CYLINDERS,
+                        "default": 8,
+                        "description": "Number of cylinders (1..=16)."
+                    },
+                    "firing_angles_deg": {
+                        "type": "array",
+                        "default": [],
+                        "minItems": 0,
+                        "maxItems": MAX_CYLINDERS,
+                        "items": {
+                            "type": "number",
+                            "minimum": 0.0,
+                            "exclusiveMaximum": 720.0
+                        },
+                        "description": "Optional per-cylinder combustion firing angles in degrees across [0.0, cycle_deg) (empty auto-generates canonical schedule; when non-empty, length must match cylinders and each angle must be < 360 for 2-stroke or < 720 for 4-stroke)."
+                    },
+                    "displacement_cc": {
+                        "type": "number",
+                        "minimum": MIN_DISPLACEMENT_CC,
+                        "maximum": MAX_DISPLACEMENT_CC,
+                        "default": 5000.0,
+                        "description": "Total engine swept displacement in cubic centimeters (50.0..=25000.0)."
+                    },
+                    "header_lengths_m": {
+                        "type": "array",
+                        "default": [],
+                        "minItems": 0,
+                        "maxItems": MAX_CYLINDERS,
+                        "items": {
+                            "type": "number",
+                            "minimum": MIN_HEADER_LENGTH_M,
+                            "maximum": MAX_HEADER_LENGTH_M
+                        },
+                        "description": "Optional per-cylinder primary exhaust header runner lengths in meters (0.05..=5.0; empty auto-generates realistic staggered lengths, otherwise length must match cylinders)."
+                    },
+                    "muffler_volumes_l": {
+                        "type": "array",
+                        "default": [6.0, 10.0],
+                        "minItems": 0,
+                        "maxItems": MAX_MUFFLER_CHAMBERS,
+                        "items": {
+                            "type": "number",
+                            "minimum": MIN_MUFFLER_VOLUME_L,
+                            "maximum": MAX_MUFFLER_VOLUME_L
+                        },
+                        "description": "Cascaded Helmholtz muffler chamber volumes in liters (0..=4 chambers, each 0.2..=100.0; empty = straight pipe)."
+                    },
+                    "oversample_factor": oversample_factor_schema(
+                        4,
+                        "Polyphase substep oversampling factor (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted)."
+                    )
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = PISTON_ENGINE_1D_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            PISTON_ENGINE_1D_CONFIG_KEYS,
+        )?;
+
+        let params = PistonEngine1DParams {
+            rpm: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            throttle: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            load: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            exhaust_temp_k: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            muffler_damping: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            intake_mix: resolve_param_value(node_type, resolved_params, &metas[5])?,
+            mech_mix: resolve_param_value(node_type, resolved_params, &metas[6])?,
+            overrun_pops: resolve_param_value(node_type, resolved_params, &metas[7])?,
+        };
+        let node =
+            PistonEngine1D::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
         Ok(Box::new(node))
     }
 }
