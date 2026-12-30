@@ -14,9 +14,9 @@ extern crate alloc;
 
 pub mod mastering;
 pub mod meta;
-pub mod propagation {}
-pub mod space {}
-pub mod spatial {}
+pub mod propagation;
+pub mod space;
+pub mod spatial;
 pub mod utility;
 
 pub use meta::ParamMeta;
@@ -31,6 +31,9 @@ static DESCRIPTORS: &[&NodeDescriptor] = &[
     &utility::ENVELOPE_DESCRIPTOR,
     &utility::WAVESHAPER_DESCRIPTOR,
     &utility::CONTROL_MIX_DESCRIPTOR,
+    &propagation::ATMOSPHERIC_PROPAGATION_DESCRIPTOR,
+    &space::ACOUSTIC_SPACE_DESCRIPTOR,
+    &spatial::SPATIAL_PANNER_DESCRIPTOR,
 ];
 
 /// Returns static descriptors for all implemented FX and utility modules.
@@ -48,6 +51,9 @@ pub fn params_meta_for(type_name: &str) -> Option<&'static [ParamMeta]> {
         "utility.Envelope" => Some(utility::ENVELOPE_PARAMS),
         "utility.Waveshaper" => Some(utility::WAVESHAPER_PARAMS),
         "utility.ControlMix" => Some(utility::CONTROL_MIX_PARAMS),
+        "AtmosphericPropagation" => Some(propagation::ATMOSPHERIC_PROPAGATION_PARAMS),
+        "AcousticSpace" => Some(space::ACOUSTIC_SPACE_PARAMS),
+        "SpatialPanner" => Some(spatial::SPATIAL_PANNER_PARAMS),
         _ => None,
     }
 }

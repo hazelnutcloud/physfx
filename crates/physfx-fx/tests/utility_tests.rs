@@ -7,6 +7,11 @@ use std::fmt;
 use physfx_core::math::{FRAC_1_SQRT_2, TAU, cos, lin_to_db, sin};
 use physfx_core::prelude::*;
 use physfx_fx::mastering::{GameFeelMaster, GameFeelMasterConfig, GameFeelMasterParams};
+use physfx_fx::propagation::{
+    AtmosphericPropagation, AtmosphericPropagationConfig, AtmosphericPropagationParams,
+};
+use physfx_fx::space::{AcousticSpace, AcousticSpaceConfig, AcousticSpaceParams};
+use physfx_fx::spatial::{SpatialPanner, SpatialPannerConfig, SpatialPannerParams};
 use physfx_fx::utility::{
     ControlMix, ControlMixConfig, ControlMixOp, ControlMixParams, EVENT_TAG_RELEASE,
     EVENT_TAG_TRIGGER, Envelope, EnvelopeConfig, EnvelopeCurve, EnvelopeParams, Filter,
@@ -159,7 +164,7 @@ fn measure_alias_ratio_db(samples: &[f32], sr: SampleRate, f0: f64, max_freq_hz:
 #[test]
 fn descriptors_and_param_meta_catalog_complete_and_consistent() {
     let descs = physfx_fx::descriptors();
-    assert_eq!(descs.len(), 7);
+    assert_eq!(descs.len(), 10);
     let names: Vec<&str> = descs.iter().map(|d| d.type_name).collect();
     assert_eq!(
         names,
@@ -171,6 +176,9 @@ fn descriptors_and_param_meta_catalog_complete_and_consistent() {
             "utility.Envelope",
             "utility.Waveshaper",
             "utility.ControlMix",
+            "AtmosphericPropagation",
+            "AcousticSpace",
+            "SpatialPanner",
         ]
     );
 
@@ -184,6 +192,9 @@ fn descriptors_and_param_meta_catalog_complete_and_consistent() {
         Box::new(Envelope::new(Default::default(), Default::default()).unwrap()),
         Box::new(Waveshaper::new(Default::default(), Default::default()).unwrap()),
         Box::new(ControlMix::new(Default::default(), Default::default()).unwrap()),
+        Box::new(AtmosphericPropagation::new(Default::default(), Default::default()).unwrap()),
+        Box::new(AcousticSpace::new(Default::default(), Default::default()).unwrap()),
+        Box::new(SpatialPanner::new(Default::default(), Default::default()).unwrap()),
     ];
 
     for node in &mut nodes {
@@ -1364,7 +1375,7 @@ fn serde_accepts_integers_defaults_and_denies_unknown_fields() {
     assert!(de_map::<ControlMixConfig>(vec![("input_count", TestVal::U64(0))]).is_err());
     assert!(de_map::<ControlMixConfig>(vec![("input_count", TestVal::U64(5))]).is_err());
 
-    // Verify #[serde(deny_unknown_fields)] on ALL 14 Config & Params structs!
+    // Verify #[serde(deny_unknown_fields)] on ALL 20 Config & Params structs!
     let bad = || vec![("definitely_unknown_field", TestVal::F64(1.0))];
     assert!(de_map::<GameFeelMasterConfig>(bad()).is_err());
     assert!(de_map::<GameFeelMasterParams>(bad()).is_err());
@@ -1380,6 +1391,12 @@ fn serde_accepts_integers_defaults_and_denies_unknown_fields() {
     assert!(de_map::<WaveshaperParams>(bad()).is_err());
     assert!(de_map::<ControlMixConfig>(bad()).is_err());
     assert!(de_map::<ControlMixParams>(bad()).is_err());
+    assert!(de_map::<AtmosphericPropagationConfig>(bad()).is_err());
+    assert!(de_map::<AtmosphericPropagationParams>(bad()).is_err());
+    assert!(de_map::<AcousticSpaceConfig>(bad()).is_err());
+    assert!(de_map::<AcousticSpaceParams>(bad()).is_err());
+    assert!(de_map::<SpatialPannerConfig>(bad()).is_err());
+    assert!(de_map::<SpatialPannerParams>(bad()).is_err());
 
     // Verify Serialize emits oversample_factor as integer (1|2|4|8), not string "X4".
     struct CaptureOversampleField(Option<u64>);

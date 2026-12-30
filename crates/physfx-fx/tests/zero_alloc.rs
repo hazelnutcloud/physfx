@@ -6,6 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use physfx_core::prelude::*;
 use physfx_fx::mastering::{GameFeelMaster, GameFeelMasterConfig, GameFeelMasterParams};
+use physfx_fx::propagation::{
+    AtmosphericPropagation, AtmosphericPropagationConfig, AtmosphericPropagationParams,
+};
+use physfx_fx::space::{
+    AcousticSpace, AcousticSpaceConfig, AcousticSpaceParams, SpaceMode, TerrainPreset,
+};
+use physfx_fx::spatial::{SpatialPanner, SpatialPannerConfig, SpatialPannerParams};
 use physfx_fx::utility::{
     ControlMix, ControlMixConfig, ControlMixOp, ControlMixParams, Envelope, EnvelopeConfig,
     EnvelopeCurve, EnvelopeParams, Filter, FilterConfig, FilterParams, FilterType, Noise,
@@ -191,6 +198,79 @@ fn all_physfx_fx_nodes_zero_alloc_on_hot_path() {
     .unwrap();
     cmix.prepare(&prep_ctx("cmix")).unwrap();
 
+    // 8. AtmosphericPropagation (both propagation delay modes)
+    let mut prop_delayed = AtmosphericPropagation::new(
+        AtmosphericPropagationConfig {
+            apply_propagation_delay: true,
+            max_distance_m: 600.0,
+        },
+        AtmosphericPropagationParams {
+            distance_m: 25.0,
+            source_height_m: 1.5,
+            listener_height_m: 1.6,
+            ground_flow_resistivity: 200.0,
+            temp_c: 20.0,
+            humidity_pct: 50.0,
+            pressure_kpa: 101.325,
+        },
+    )
+    .unwrap();
+    prop_delayed.prepare(&prep_ctx("prop_d")).unwrap();
+
+    let mut prop_zero_lat = AtmosphericPropagation::new(
+        AtmosphericPropagationConfig {
+            apply_propagation_delay: false,
+            max_distance_m: 600.0,
+        },
+        AtmosphericPropagationParams::default(),
+    )
+    .unwrap();
+    prop_zero_lat.prepare(&prep_ctx("prop_z")).unwrap();
+
+    // 9. AcousticSpace (both IndoorShoebox and OutdoorTerrain)
+    let mut space_indoor = AcousticSpace::new(
+        AcousticSpaceConfig {
+            space_mode: SpaceMode::IndoorShoebox,
+            room_dimensions_m: [12.0, 8.0, 4.0],
+            terrain_preset: TerrainPreset::OpenValley,
+        },
+        AcousticSpaceParams {
+            wall_absorption: 0.3,
+            rt60_s: 1.5,
+            early_mix: 0.4,
+            wet_mix: 0.8,
+        },
+    )
+    .unwrap();
+    space_indoor.prepare(&prep_ctx("space_in")).unwrap();
+
+    let mut space_outdoor = AcousticSpace::new(
+        AcousticSpaceConfig {
+            space_mode: SpaceMode::OutdoorTerrain,
+            room_dimensions_m: [8.0, 6.0, 3.2],
+            terrain_preset: TerrainPreset::Mountain,
+        },
+        AcousticSpaceParams {
+            wall_absorption: 0.25,
+            rt60_s: 2.0,
+            early_mix: 0.45,
+            wet_mix: 1.0,
+        },
+    )
+    .unwrap();
+    space_outdoor.prepare(&prep_ctx("space_out")).unwrap();
+
+    // 10. SpatialPanner (ITD enabled)
+    let mut panner = SpatialPanner::new(
+        SpatialPannerConfig { enable_itd: true },
+        SpatialPannerParams {
+            azimuth_deg: 35.0,
+            width: 1.2,
+        },
+    )
+    .unwrap();
+    panner.prepare(&prep_ctx("panner")).unwrap();
+
     // Pre-allocate all I/O buffers before entering the allocation guard.
     let mut stereo_in = AudioBuf::new(ChannelCount::Stereo, frames);
     let mut stereo_out = AudioBuf::new(ChannelCount::Stereo, frames);
@@ -238,12 +318,21 @@ fn all_physfx_fx_nodes_zero_alloc_on_hot_path() {
     let env_dec_id = env.param_id("decay_ms").unwrap();
     let ws_drive_id = shaper.param_id("drive_db").unwrap();
     let cmix_bias_id = cmix.param_id("bias").unwrap();
+    let prop_dist_id = prop_delayed.param_id("distance_m").unwrap();
+    let prop_temp_id = prop_delayed.param_id("temp_c").unwrap();
+    let prop_hum_id = prop_delayed.param_id("humidity_pct").unwrap();
+    let prop_res_id = prop_delayed.param_id("ground_flow_resistivity").unwrap();
+    let space_rt60_id = space_indoor.param_id("rt60_s").unwrap();
+    let space_abs_id = space_indoor.param_id("wall_absorption").unwrap();
+    let space_wet_id = space_indoor.param_id("wet_mix").unwrap();
+    let pan_az_id = panner.param_id("azimuth_deg").unwrap();
+    let pan_width_id = panner.param_id("width").unwrap();
 
-    assert_zero_allocs("all 7 physfx-fx nodes hot path", || {
+    assert_zero_allocs("all 10 physfx-fx nodes hot path", || {
         for block in 0..32u64 {
             let cursor = block * (frames as u64);
 
-            // Live parameter modulation
+            // Live parameter modulation across all 10 nodes
             master
                 .set_param_by_id(master_ov_id, 0.2 + 0.02 * (block as f64))
                 .unwrap();
@@ -261,6 +350,39 @@ fn all_physfx_fx_nodes_zero_alloc_on_hot_path() {
                 .set_param_by_id(ws_drive_id, 12.0 + 0.5 * (block as f64))
                 .unwrap();
             cmix.set_param_by_id(cmix_bias_id, 0.01 * (block as f64))
+                .unwrap();
+            prop_delayed
+                .set_param_by_id(prop_dist_id, 25.0 + 2.5 * (block as f64))
+                .unwrap();
+            prop_delayed
+                .set_param_by_id(prop_temp_id, 15.0 + 0.5 * (block as f64))
+                .unwrap();
+            prop_delayed
+                .set_param_by_id(prop_hum_id, 40.0 + 1.0 * (block as f64))
+                .unwrap();
+            prop_delayed
+                .set_param_by_id(prop_res_id, 150.0 + 20.0 * (block as f64))
+                .unwrap();
+            prop_zero_lat
+                .set_param_by_id(prop_dist_id, 10.0 + 1.5 * (block as f64))
+                .unwrap();
+            space_indoor
+                .set_param_by_id(space_rt60_id, 1.0 + 0.05 * (block as f64))
+                .unwrap();
+            space_indoor
+                .set_param_by_id(space_abs_id, 0.2 + 0.01 * (block as f64))
+                .unwrap();
+            space_outdoor
+                .set_param_by_id(space_rt60_id, 1.5 + 0.08 * (block as f64))
+                .unwrap();
+            space_outdoor
+                .set_param_by_id(space_wet_id, 0.5 + 0.01 * (block as f64))
+                .unwrap();
+            panner
+                .set_param_by_id(pan_az_id, -90.0 + 5.0 * (block as f64))
+                .unwrap();
+            panner
+                .set_param_by_id(pan_width_id, 0.5 + 0.04 * (block as f64))
                 .unwrap();
 
             // GameFeelMaster
@@ -398,6 +520,57 @@ fn all_physfx_fx_nodes_zero_alloc_on_hot_path() {
                 };
                 cmix.process(&mut ctx).unwrap();
             }
+
+            // AtmosphericPropagation (delayed & zero-latency modes)
+            for p in [&mut prop_delayed, &mut prop_zero_lat] {
+                let in_slices = [mono_a.as_slice(frames)];
+                let mut out_slices = [mono_c.as_slice_mut(frames)];
+                let mut ctx = ProcessContext {
+                    sample_rate: sr,
+                    block_frames: frames,
+                    sample_cursor: cursor,
+                    audio_in: &in_slices,
+                    audio_out: &mut out_slices,
+                    control_in: &[],
+                    control_out: &mut [],
+                    events: &[],
+                };
+                p.process(&mut ctx).unwrap();
+            }
+
+            // AcousticSpace (IndoorShoebox & OutdoorTerrain)
+            for sp in [&mut space_indoor, &mut space_outdoor] {
+                let in_slices = [stereo_in.as_slice(frames)];
+                let mut out_slices = [stereo_out.as_slice_mut(frames)];
+                let mut ctx = ProcessContext {
+                    sample_rate: sr,
+                    block_frames: frames,
+                    sample_cursor: cursor,
+                    audio_in: &in_slices,
+                    audio_out: &mut out_slices,
+                    control_in: &[],
+                    control_out: &mut [],
+                    events: &[],
+                };
+                sp.process(&mut ctx).unwrap();
+            }
+
+            // SpatialPanner
+            {
+                let in_slices = [mono_a.as_slice(frames)];
+                let mut out_slices = [stereo_out.as_slice_mut(frames)];
+                let mut ctx = ProcessContext {
+                    sample_rate: sr,
+                    block_frames: frames,
+                    sample_cursor: cursor,
+                    audio_in: &in_slices,
+                    audio_out: &mut out_slices,
+                    control_in: &[],
+                    control_out: &mut [],
+                    events: &[],
+                };
+                panner.process(&mut ctx).unwrap();
+            }
         }
 
         // Verify reset() also allocates zero heap memory.
@@ -411,5 +584,10 @@ fn all_physfx_fx_nodes_zero_alloc_on_hot_path() {
         env.reset();
         shaper.reset();
         cmix.reset();
+        prop_delayed.reset();
+        prop_zero_lat.reset();
+        space_indoor.reset();
+        space_outdoor.reset();
+        panner.reset();
     });
 }
