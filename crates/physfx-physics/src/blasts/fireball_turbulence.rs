@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use physfx_core::dsp::{SvfMode, ZdfSvf, validate_block_finite};
 use physfx_core::math::{
     DENORMAL_THRESHOLD_F64, TAU, clamp, exp, fabs, flush_denormal_f64, lerp, ln, pow, sin, sqrt,
+    tanh,
 };
 use physfx_core::prelude::{
     AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, NodeRng, PortDirection,
@@ -293,9 +294,14 @@ pub struct FireballTurbulence {
     env_rise_coeff: f64,
     env_decay_coeff: f64,
     env_norm: f64,
-    // Poisson inter-arrival countdown for crackle shocklets.
+    // Poisson inter-arrival countdown for crackle shocklets + 2-pole warm thermal roar LP smoother.
     time_to_next_crackle_s: f64,
     crackle_primed: bool,
+    turb_lp1: f64,
+    turb_lp2: f64,
+    turb_lp_coeff: f64,
+    crackle_cluster_env: f64,
+    crackle_cluster_coeff: f64,
 }
 
 impl FireballTurbulence {
@@ -322,6 +328,11 @@ impl FireballTurbulence {
             env_norm: 1.0,
             time_to_next_crackle_s: 0.0,
             crackle_primed: false,
+            turb_lp1: 0.0,
+            turb_lp2: 0.0,
+            turb_lp_coeff: 0.2,
+            crackle_cluster_env: 0.5,
+            crackle_cluster_coeff: 0.999,
         })
     }
 
@@ -340,8 +351,10 @@ impl FireballTurbulence {
 
     fn update_envelope_coeffs(&mut self) {
         let dt = self.sample_rate.inv_f64();
-        let tau_d = clamp(self.params.rumble_decay_s, 0.05, 30.0);
-        let tau_r = clamp(0.018 / self.params.expansion_rate, 0.002, 0.25 * tau_d);
+        // Map rumble_decay_s to ~T26 (-26 dB) decay constant so a 1.0-1.5 s explosion
+        // actually decays within ~1.8-2.6 s instead of lingering 7-11 seconds.
+        let tau_d = clamp(self.params.rumble_decay_s / 2.6, 0.02, 12.0);
+        let tau_r = clamp(0.012 / self.params.expansion_rate, 0.0015, 0.22 * tau_d);
 
         self.env_rise_coeff = exp(-dt / tau_r);
         self.env_decay_coeff = exp(-dt / tau_d);
@@ -354,6 +367,12 @@ impl FireballTurbulence {
         } else {
             1.0
         };
+
+        let temp_scale = sqrt(self.params.gas_temp_k / 1800.0);
+        let turb_lp_fc = clamp(560.0 * temp_scale, 220.0, self.sample_rate.as_f64() * 0.09);
+        self.turb_lp_coeff = 1.0 - exp(-TAU * turb_lp_fc * dt);
+        let cluster_hz = clamp(4.5 * self.params.expansion_rate, 0.8, 25.0);
+        self.crackle_cluster_coeff = exp(-TAU * cluster_hz * dt);
     }
 
     fn update_band_coeffs(&mut self, env_level: f64) {
@@ -365,13 +384,14 @@ impl FireballTurbulence {
         let dt = self.sample_rate.inv_f64();
         // Hot-gas speed of sound scales as sqrt(T), shifting convective eddy frequencies.
         let temp_scale = sqrt(self.params.gas_temp_k / 1800.0);
-        // Cooling shift: bands drift slightly downward as the fireball expands and cools.
-        let cool_factor = 0.72 + 0.28 * clamp(env_level, 0.0, 1.5);
-        let f_lo = clamp(38.0 * temp_scale * cool_factor, 20.0, 200.0);
+        // Stronger thermal cooling sweep: deep roaring thermal fireball (body ~150-350 Hz)
+        // cools smoothly while preserving sharp high-frequency Ffowcs Williams crackle contrast.
+        let cool_factor = 0.50 + 0.50 * clamp(env_level, 0.0, 1.5);
+        let f_lo = clamp(36.0 * temp_scale * (0.80 + 0.20 * cool_factor), 20.0, 160.0);
         let f_hi = clamp(
-            1250.0 * temp_scale * cool_factor,
-            f_lo * 2.5,
-            (sr * 0.14).min(3200.0),
+            820.0 * temp_scale * cool_factor,
+            f_lo * 3.0,
+            (sr * 0.10).min(1600.0),
         );
         let log_ratio = ln(f_hi / f_lo);
         let inv_n_sqrt = 1.0 / sqrt(n as f64);
@@ -383,7 +403,7 @@ impl FireballTurbulence {
                 0.0
             };
             let fc = f_lo * exp(frac * log_ratio);
-            let q = if i == 0 { 0.85 } else { 1.35 + 0.45 * frac };
+            let q = if i == 0 { 0.80 } else { 1.05 + 0.40 * frac };
             let mode = if i == 0 {
                 SvfMode::LowPass
             } else {
@@ -391,20 +411,19 @@ impl FireballTurbulence {
             };
             band.filter.set_params(mode, fc, q, 0.0, self.sample_rate);
 
-            // Equalize per-band RMS across center frequency & Q with warm thermal rolloff.
+            // Equalize per-band RMS across center frequency & Q with massive sub/low-mid boom.
             let bw_norm = if i == 0 {
                 1.0 / sqrt(clamp(fc / sr, 2.0e-4, 0.5))
             } else {
                 1.0 / sqrt(clamp(q * fc / sr, 2.0e-4, 0.5))
             };
-            // Sub-bass thermal rumble carries highest pressure energy; upper bands roll off smoothly.
-            let spectral_tilt = pow(1.0 + 3.0 * frac, -0.75);
-            band.gain = 0.24 * inv_n_sqrt * bw_norm * spectral_tilt;
-            // Higher bands decay faster while sub-bass thermal rumble lingers.
-            band.decay_exp = 0.82 + 0.45 * frac;
+            let spectral_tilt = pow(1.0 + 3.4 * frac, -0.95);
+            band.gain = 0.58 * inv_n_sqrt * bw_norm * spectral_tilt;
+            // Higher bands decay noticeably faster while deep thermal rumble rolls out.
+            band.decay_exp = 0.78 + 0.85 * frac;
 
-            // Slow turbulent eddy modulation rate increases with band frequency and expansion_rate.
-            let eddy_hz = clamp((1.8 + 10.0 * frac) * self.params.expansion_rate, 0.2, 60.0);
+            // Turbulent eddy turnover modulation rate increases with band frequency.
+            let eddy_hz = clamp((2.4 + 12.0 * frac) * self.params.expansion_rate, 0.3, 60.0);
             band.eddy_coeff = exp(-TAU * eddy_hz * dt);
         }
     }
@@ -441,13 +460,13 @@ impl FireballTurbulence {
 
         // Sharpness of compression front increases strongly with crackle_skewness.
         let min_rise_s = MIN_SHOCKLET_RISE_SAMPLES * dt;
-        let base_rise_s = lerp(0.9e-3, 0.11e-3, skew) / clamp(temp_scale, 0.5, 2.0);
-        let rise_jitter = self.rng.next_range_f64(0.82, 1.25);
+        let base_rise_s = lerp(0.72e-3, 0.09e-3, skew) / clamp(temp_scale, 0.5, 2.0);
+        let rise_jitter = self.rng.next_range_f64(0.80, 1.25);
         let rise_s = (base_rise_s * rise_jitter).max(min_rise_s);
 
         // Asymmetry ratio (recovery / rise): near-symmetric at skew=0, strongly asymmetric for skew>=0.5.
         let asym_ratio = lerp(1.5, 13.0, skew);
-        let decay_s = rise_s * asym_ratio * self.rng.next_range_f64(0.8, 1.3);
+        let decay_s = rise_s * asym_ratio * self.rng.next_range_f64(0.8, 1.35);
 
         // Positive shock bias: symmetric 50/50 at skew=0, purely positive compression shocks for skew >= 0.35.
         let pos_prob = 0.5 + 0.5 * clamp(skew / 0.35, 0.0, 1.0);
@@ -457,12 +476,18 @@ impl FireballTurbulence {
             -1.0
         };
 
-        // Heavy-tailed turbulent shocklet intensity distribution.
+        // Clustered turbulent shocklet intensity: strong during hot fireball expansion,
+        // decaying cleanly with env^1.25 so crackles never outlive the explosion roar.
         let u = self.rng.next_f64();
         let amp_var = 0.35 + 1.45 * u * u;
         let env_clamped = clamp(env_level, 0.0, 4.0);
-        let amplitude_pa =
-            polarity * 0.42 * self.params.pressure_scale_pa * pow(env_clamped, 0.9) * amp_var;
+        let cluster_gain = clamp(0.55 + 0.90 * self.crackle_cluster_env, 0.25, 1.45);
+        let amplitude_pa = polarity
+            * 0.36
+            * self.params.pressure_scale_pa
+            * pow(env_clamped, 1.10)
+            * amp_var
+            * cluster_gain;
 
         // Exact zero-DC coefficient: integral of ramp (+0.5 * rise_s) + integral of (1 - c*v)*e^-v * decay_s = 0.
         let zero_dc_coeff = 1.0 + 0.5 * (rise_s / decay_s);
@@ -521,6 +546,9 @@ impl DspNode for FireballTurbulence {
         self.env_decay_state = 0.0;
         self.time_to_next_crackle_s = 0.0;
         self.crackle_primed = false;
+        self.turb_lp1 = 0.0;
+        self.turb_lp2 = 0.0;
+        self.crackle_cluster_env = 0.5;
 
         self.update_envelope_coeffs();
         self.update_band_coeffs(1.0);
@@ -539,6 +567,9 @@ impl DspNode for FireballTurbulence {
         self.env_decay_state = 0.0;
         self.time_to_next_crackle_s = 0.0;
         self.crackle_primed = false;
+        self.turb_lp1 = 0.0;
+        self.turb_lp2 = 0.0;
+        self.crackle_cluster_env = 0.5;
         self.update_envelope_coeffs();
         self.update_band_coeffs(1.0);
     }
@@ -592,7 +623,7 @@ impl DspNode for FireballTurbulence {
             self.env_rise_state = flush_denormal_f64(self.env_rise_state * self.env_rise_coeff);
             self.env_decay_state = flush_denormal_f64(self.env_decay_state * self.env_decay_coeff);
 
-            // 1. Multi-band convective turbulence + sub-bass thermal rumble.
+            // 1. Multi-band convective turbulence + massive warm thermal rumble.
             let mut turb_sum = 0.0f64;
             if env > 1.0e-12 && pressure_scale > 0.0 {
                 let env_capped = clamp(env, 0.0, 4.0);
@@ -601,49 +632,74 @@ impl DspNode for FireballTurbulence {
                     band.eddy_state = flush_denormal_f64(
                         band.eddy_coeff * band.eddy_state + (1.0 - band.eddy_coeff) * eddy_noise,
                     );
-                    let eddy_mod = clamp(0.70 + 1.2 * band.eddy_state, 0.25, 1.5);
+                    let eddy_mod = clamp(0.65 + 1.35 * band.eddy_state, 0.20, 1.65);
                     let band_env = pow(env_capped, band.decay_exp);
                     let white = self.rng.next_bipolar_f64();
                     let filtered = band.filter.process_sample(white);
                     turb_sum += filtered * band.gain * eddy_mod * band_env;
                 }
-                turb_sum *= pressure_scale;
+                // Warm pressure-wave saturation + 2-pole thermal low-pass gives massive
+                // booming fireball weight without washing out high-frequency Ffowcs Williams crackle.
+                let saturated = tanh(1.15 * turb_sum) * (pressure_scale / 1.15);
+                self.turb_lp1 = flush_denormal_f64(
+                    self.turb_lp1 + self.turb_lp_coeff * (saturated - self.turb_lp1),
+                );
+                self.turb_lp2 = flush_denormal_f64(
+                    self.turb_lp2 + self.turb_lp_coeff * (self.turb_lp1 - self.turb_lp2),
+                );
+                turb_sum = self.turb_lp2;
             } else {
                 // Keep filter states decaying cleanly to zero when inactive.
                 for band in self.bands.iter_mut() {
                     let _ = band.filter.process_sample(0.0);
                 }
+                self.turb_lp1 = flush_denormal_f64(self.turb_lp1 * (1.0 - self.turb_lp_coeff));
+                self.turb_lp2 = flush_denormal_f64(
+                    self.turb_lp2 + self.turb_lp_coeff * (self.turb_lp1 - self.turb_lp2),
+                );
+                turb_sum = self.turb_lp2;
             }
 
-            // 2. Poisson-distributed Ffowcs Williams acoustic crackle shocklets.
-            if crackle_density > 0.0 && env > 1.0e-4 {
-                let eff_rate = crackle_density * (0.20 + 0.80 * clamp(env, 0.0, 2.0));
-                if !self.crackle_primed {
-                    self.time_to_next_crackle_s = self.rng.next_exponential_f64(eff_rate);
-                    self.crackle_primed = true;
+            // 2. Poisson-distributed Ffowcs Williams acoustic crackle shocklets (burst-clustered,
+            // strictly tracking fireball decay so crackle dies out naturally as the blast cools).
+            let cluster_drive = self.rng.next_f64();
+            self.crackle_cluster_env = flush_denormal_f64(
+                self.crackle_cluster_coeff * self.crackle_cluster_env
+                    + (1.0 - self.crackle_cluster_coeff) * cluster_drive,
+            );
+            if crackle_density > 0.0 && env > 2.0e-3 {
+                let cluster_rate = clamp(0.35 + 1.3 * self.crackle_cluster_env, 0.2, 1.8);
+                let eff_rate =
+                    crackle_density * pow(clamp(env, 0.0, 2.0), 1.35) * cluster_rate;
+                if eff_rate > 0.25 {
+                    if !self.crackle_primed {
+                        self.time_to_next_crackle_s = self.rng.next_exponential_f64(eff_rate);
+                        self.crackle_primed = true;
+                    }
+                    self.time_to_next_crackle_s -= dt;
+                    let mut spawned = 0usize;
+                    while self.time_to_next_crackle_s <= 0.0 && spawned < MAX_SPAWNS_PER_SAMPLE {
+                        self.spawn_crackle_shocklet(env, ctx.sample_rate);
+                        self.time_to_next_crackle_s += self.rng.next_exponential_f64(eff_rate);
+                        spawned += 1;
+                    }
+                    if self.time_to_next_crackle_s < 0.0 {
+                        self.time_to_next_crackle_s = 0.0;
+                    }
                 }
-                self.time_to_next_crackle_s -= dt;
-                let mut spawned = 0usize;
-                while self.time_to_next_crackle_s <= 0.0 && spawned < MAX_SPAWNS_PER_SAMPLE {
-                    self.spawn_crackle_shocklet(env, ctx.sample_rate);
-                    self.time_to_next_crackle_s += self.rng.next_exponential_f64(eff_rate);
-                    spawned += 1;
-                }
-                if self.time_to_next_crackle_s < 0.0 {
-                    self.time_to_next_crackle_s = 0.0;
-                }
-            } else if env <= 1.0e-4 {
+            } else if env <= 2.0e-3 {
                 self.crackle_primed = false;
             }
 
-            let mut crackle_sum = 0.0f64;
+            let mut crackle_raw = 0.0f64;
             for voice in self.crackle_voices.iter_mut() {
                 if voice.active {
-                    crackle_sum += voice.next_sample(dt);
+                    crackle_raw += voice.next_sample(dt);
                 }
             }
-
-            *out_sample = flush_denormal_f64(turb_sum + crackle_sum) as f32;
+            // CrackleVoice already applies a C^2 Hann-integral band-limited rise (>= 4.5 / fs),
+            // preserving true Ffowcs Williams positive pressure-derivative skewness without aliasing.
+            *out_sample = flush_denormal_f64(turb_sum + crackle_raw) as f32;
         }
 
         if let Err(sample_offset) = validate_block_finite(&out[..frames]) {

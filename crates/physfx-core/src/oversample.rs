@@ -30,19 +30,181 @@ impl OversampleFactor {
     pub const fn round_trip_latency_samples(self) -> usize {
         match self {
             Self::X1 => 0,
-            Self::X2 => 15,
-            Self::X4 => 23,
-            Self::X8 => 27,
+            Self::X2 => 47,
+            Self::X4 => 55,
+            Self::X8 => 59,
         }
     }
 }
 
-/// 31-tap Kaiser ($\beta = 8.5$) symmetric half-band FIR odd-offset taps ($k = \pm 1, \pm 3, \dots, \pm 15$).
+/// 95-tap Kaiser ($\beta = 9.5$, $f_c = 0.218\,f_{s,2\text{x}}$) symmetric linear-phase low-pass FIR
+/// for the outer 1x<->2x stage (`SteepUp2x` / `SteepDown2x`).
 ///
-/// Properties:
-/// - Exact DC gain = `1.0` (with center tap `h[15] = 0.5`).
-/// - Stopband rejection $> 91\text{ dB}$ for $f \ge 0.35 f_s$ ($> 100\text{ dB}$ near Nyquist).
-/// - Exact linear phase (zero phase distortion on shock fronts and ballistic N-waves).
+/// Properties at 48 kHz base rate ($f_{s,2\text{x}} = 96\text{ kHz}$):
+/// - Passband flat to 18.5 kHz ($-0.7\text{ dB}$ at 19.5 kHz).
+/// - Stopband rejection $> 90\text{ dB}$ right at Nyquist ($24\text{ kHz}$) and $> 99\text{ dB}$
+///   across the entire foldback band ($\ge 25\text{ kHz}$), eliminating audible aliasing in the
+///   14.4–24 kHz transition region left by short half-band filters.
+/// - Exact linear phase (47 samples group delay at 2x rate = 47 base-rate samples round-trip).
+const STEEP95_ODD_CENTER: f64 = 0.436_000_275_977_372_23;
+
+const STEEP95_EVEN_PAIRS: [f64; 24] = [
+    0.311_263_999_174_537_1,
+    -0.085_793_235_550_308_2,
+    0.032_416_374_597_935_1,
+    -0.006_690_592_985_212_823,
+    -0.007_083_791_034_451_239,
+    0.013_483_488_215_088_414,
+    -0.014_904_717_689_912_644,
+    0.013_169_863_300_690_697,
+    -0.009_816_140_627_425_855,
+    0.006_069_609_768_012_131,
+    -0.002_777_065_013_952_894,
+    0.000_387_060_733_909_087_1,
+    0.001_000_237_718_580_300_5,
+    -0.001_531_062_741_676_334,
+    0.001_476_385_022_866_093_3,
+    -0.001_123_133_989_590_351,
+    0.000_700_312_128_828_322_9,
+    -0.000_347_115_213_013_154_5,
+    0.000_116_797_359_484_218_76,
+    -2.088_367_924_408_138_5e-6,
+    -3.339_321_453_840_106e-5,
+    2.945_940_661_471_182_8e-5,
+    -1.489_080_487_223_338_4e-5,
+    3.861_128_947_411_642e-6,
+];
+
+const STEEP95_ODD_PAIRS: [f64; 23] = [
+    0.061_784_209_749_380_61,
+    -0.055_482_124_885_183_906,
+    0.046_055_241_356_289_245,
+    -0.034_876_508_362_051_74,
+    0.023_449_277_218_759_37,
+    -0.013_120_473_951_199_25,
+    0.004_855_779_914_222_348,
+    0.000_877_075_249_768_213_4,
+    -0.004_103_293_696_735_414,
+    0.005_233_446_069_915_903,
+    -0.004_895_973_514_310_896_5,
+    0.003_760_683_209_853_245,
+    -0.002_397_050_585_806_774_6,
+    0.001_193_121_833_264_155_3,
+    -0.000_339_132_901_087_061_86,
+    -0.000_138_200_817_433_561_08,
+    0.000_314_675_081_135_844,
+    -0.000_305_301_925_710_482_83,
+    0.000_216_340_907_303_944_95,
+    -0.000_120_147_062_417_796_53,
+    5.102_226_168_188_439_3e-5,
+    -1.454_450_468_052_466_8e-5,
+    1.520_043_741_460_072_3e-6,
+];
+
+/// Outer-stage 2x polyphase linear-phase steep anti-imaging upsampler (95-tap Kaiser FIR).
+#[derive(Clone, Debug)]
+struct SteepUp2x {
+    hist: [f64; 64],
+    pos: usize,
+}
+
+impl Default for SteepUp2x {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SteepUp2x {
+    const fn new() -> Self {
+        Self {
+            hist: [0.0; 64],
+            pos: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.hist.fill(0.0);
+        self.pos = 0;
+    }
+
+    #[inline]
+    fn process_sample(&mut self, x: f64) -> [f64; 2] {
+        self.hist[self.pos] = flush_denormal_f64(x);
+        let p = self.pos;
+
+        let mut acc_even = 0.0;
+        for (i, &c) in STEEP95_EVEN_PAIRS.iter().enumerate() {
+            let s_lo = self.hist[p.wrapping_sub(23 - i) & 63];
+            let s_hi = self.hist[p.wrapping_sub(24 + i) & 63];
+            acc_even += c * (s_lo + s_hi);
+        }
+
+        let mut acc_odd = STEEP95_ODD_CENTER * self.hist[p.wrapping_sub(23) & 63];
+        for (i, &c) in STEEP95_ODD_PAIRS.iter().enumerate() {
+            let s_lo = self.hist[p.wrapping_sub(22 - i) & 63];
+            let s_hi = self.hist[p.wrapping_sub(24 + i) & 63];
+            acc_odd += c * (s_lo + s_hi);
+        }
+
+        self.pos = (self.pos + 1) & 63;
+        [2.0 * acc_even, 2.0 * acc_odd]
+    }
+}
+
+/// Outer-stage 2x polyphase linear-phase steep anti-aliasing downsampler (95-tap Kaiser FIR).
+#[derive(Clone, Debug)]
+struct SteepDown2x {
+    even_hist: [f64; 64],
+    odd_hist: [f64; 64],
+    pos: usize,
+}
+
+impl Default for SteepDown2x {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SteepDown2x {
+    const fn new() -> Self {
+        Self {
+            even_hist: [0.0; 64],
+            odd_hist: [0.0; 64],
+            pos: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.even_hist.fill(0.0);
+        self.odd_hist.fill(0.0);
+        self.pos = 0;
+    }
+
+    #[inline]
+    fn process_pair(&mut self, even: f64, odd: f64) -> f64 {
+        let p = self.pos;
+        self.even_hist[p] = flush_denormal_f64(even);
+        self.odd_hist[p] = flush_denormal_f64(odd);
+
+        let mut acc = STEEP95_ODD_CENTER * self.odd_hist[p.wrapping_sub(24) & 63];
+        for (i, &c) in STEEP95_EVEN_PAIRS.iter().enumerate() {
+            let s_lo = self.even_hist[p.wrapping_sub(23 - i) & 63];
+            let s_hi = self.even_hist[p.wrapping_sub(24 + i) & 63];
+            acc += c * (s_lo + s_hi);
+        }
+        for (i, &c) in STEEP95_ODD_PAIRS.iter().enumerate() {
+            let s_lo = self.odd_hist[p.wrapping_sub(23 - i) & 63];
+            let s_hi = self.odd_hist[p.wrapping_sub(25 + i) & 63];
+            acc += c * (s_lo + s_hi);
+        }
+
+        self.pos = (self.pos + 1) & 63;
+        acc
+    }
+}
+
+/// 31-tap Kaiser ($\beta = 8.5$) symmetric half-band FIR odd-offset taps ($k = \pm 1, \pm 3, \dots, \pm 15$)
+/// used for inner 2x<->4x and 4x<->8x stages where wide guard bands keep all aliases far above Nyquist.
 const HB31_ODD_TAPS: [f64; 8] = [
     3.126_929_042_535_008e-1,    // k = +-1
     -9.030_448_489_275_615e-2,   // k = +-3
@@ -163,10 +325,10 @@ impl HalfBandDown2x {
 #[derive(Clone, Debug)]
 pub struct Oversampler {
     factor: OversampleFactor,
-    up1: HalfBandUp2x,
+    up1: SteepUp2x,
     up2: HalfBandUp2x,
     up3: HalfBandUp2x,
-    down1: HalfBandDown2x,
+    down1: SteepDown2x,
     down2: HalfBandDown2x,
     down3: HalfBandDown2x,
     /// 1-sample alignment registers ensuring exact integer base-rate latency for 4x and 8x cascades.
@@ -197,10 +359,10 @@ impl Oversampler {
         };
         Self {
             factor,
-            up1: HalfBandUp2x::new(),
+            up1: SteepUp2x::new(),
             up2: HalfBandUp2x::new(),
             up3: HalfBandUp2x::new(),
-            down1: HalfBandDown2x::new(),
+            down1: SteepDown2x::new(),
             down2: HalfBandDown2x::new(),
             down3: HalfBandDown2x::new(),
             align_2x: 0.0,

@@ -214,18 +214,24 @@ pub struct AeolianWhoosh {
     vortex_h2_bp: ZdfSvf,
     // Optional Helmholtz cavity whistle resonator
     cavity_bp: ZdfSvf,
-    // Dipole broadband turbulence shaping filter
+    // Dipole broadband turbulence shaping filters (body swoosh + trailing-edge air-cut shear)
     turb_lp: ZdfSvf,
     turb_hp: ZdfSvf,
-    // Slow turbulent eddy modulation states (pitch drift & gust amplitude)
+    edge_bp: ZdfSvf,
+    air_cut_bp: ZdfSvf,
+    // Multi-timescale turbulent eddy modulation states (pitch drift, gust swell & fast shear flutter)
     eddy_pitch_state: f64,
     eddy_gust_state: f64,
+    eddy_flutter_state: f64,
     eddy_coeff: f64,
+    flutter_coeff: f64,
     // Cached per-sub-block gains
     vortex_gain: f64,
     h2_gain: f64,
     cavity_gain: f64,
     turb_gain: f64,
+    edge_gain: f64,
+    air_cut_gain: f64,
 }
 
 impl AeolianWhoosh {
@@ -252,13 +258,19 @@ impl AeolianWhoosh {
             cavity_bp: ZdfSvf::new(),
             turb_lp: ZdfSvf::new(),
             turb_hp: ZdfSvf::new(),
+            edge_bp: ZdfSvf::new(),
+            air_cut_bp: ZdfSvf::new(),
             eddy_pitch_state: 0.0,
             eddy_gust_state: 0.0,
+            eddy_flutter_state: 0.0,
             eddy_coeff: 0.999,
+            flutter_coeff: 0.995,
             vortex_gain: 0.0,
             h2_gain: 0.0,
             cavity_gain: 0.0,
             turb_gain: 0.0,
+            edge_gain: 0.0,
+            air_cut_gain: 0.0,
         })
     }
 
@@ -303,8 +315,9 @@ impl AeolianWhoosh {
         };
 
         let f_v_clamped = clamp(f_vortex, 15.0, nyq_safe);
-        // Narrowband vortex-shedding Q: crisp whistling tone even at moderate turbulence.
-        let q_vortex = lerp(22.0, 9.0, turbulence);
+        // Breathier, organic vortex-shedding Q: clear Strouhal pitch peak without sounding
+        // like an artificial narrow-Q synth flute/sine sweep!
+        let q_vortex = lerp(11.5, 4.2, turbulence);
         self.vortex_bp1.set_params(
             SvfMode::BandPass,
             f_v_clamped,
@@ -315,18 +328,17 @@ impl AeolianWhoosh {
         self.vortex_bp2.set_params(
             SvfMode::BandPass,
             f_v_clamped,
-            q_vortex * 0.85,
+            q_vortex * 0.78,
             0.0,
             self.sample_rate,
         );
 
         // Constant-RMS normalization for cascaded 2nd-order SVF bandpass driven by white noise.
-        // Peak gain of bp1 * bp2 is Q1 * Q2; noise bandwidth scales as sqrt(fc / (Q * sr)).
         let bw_v = sqrt(clamp(f_v_clamped / (q_vortex * sr), 1.0e-6, 0.5));
-        let q_prod = q_vortex * (q_vortex * 0.85);
-        self.vortex_gain = vortex_vis * 0.85 / (q_prod * bw_v).max(1.0e-4);
+        let q_prod = q_vortex * (q_vortex * 0.78);
+        self.vortex_gain = vortex_vis * 0.72 / (q_prod * bw_v).max(1.0e-4);
 
-        // Subtle 2nd harmonic of wake shedding (-16 dB relative to fundamental).
+        // Organic 2nd harmonic of wake shedding adds metallic blade shimmer.
         let f_h2 = 2.0 * f_vortex;
         let h2_vis = if f_h2 > 15.0 && f_h2 < sr * 0.42 {
             1.0
@@ -334,11 +346,11 @@ impl AeolianWhoosh {
             0.0
         };
         let f_h2_clamped = clamp(f_h2, 30.0, nyq_safe);
-        let q_h2 = lerp(14.0, 6.0, turbulence);
+        let q_h2 = lerp(8.5, 3.5, turbulence);
         self.vortex_h2_bp
             .set_params(SvfMode::BandPass, f_h2_clamped, q_h2, 0.0, self.sample_rate);
         let bw_h2 = sqrt(clamp(f_h2_clamped * q_h2 / sr, 1.0e-5, 100.0));
-        self.h2_gain = h2_vis * 0.14 / bw_h2.max(1.0e-3);
+        self.h2_gain = h2_vis * 0.22 / bw_h2.max(1.0e-3);
 
         // Optional Helmholtz cavity whistle resonator.
         if self.config.cavity_mode == CavityMode::Helmholtz && cavity_freq < nyq_safe {
@@ -350,20 +362,36 @@ impl AeolianWhoosh {
             let ratio = if f_cav > 0.0 { f_st / f_cav } else { 0.0 };
             let lock_in = 0.7 + 0.6 * exp(-2.0 * (ratio - 1.0) * (ratio - 1.0));
             let bw_c = sqrt(clamp(f_cav * q_cav / sr, 1.0e-5, 100.0));
-            self.cavity_gain = 0.75 * lock_in / bw_c.max(1.0e-3);
+            self.cavity_gain = 0.78 * lock_in / bw_c.max(1.0e-3);
         } else {
             self.cavity_gain = 0.0;
         }
 
-        // Dipole broadband turbulence shaping filter tracking airflow scale.
-        let f_turb_hi = clamp(f_st * 2.4 + 220.0, 180.0, sr * 0.40);
-        let f_turb_lo = clamp(f_st * 0.25, 25.0, (f_turb_hi * 0.4).max(25.0));
+        // Dipole broadband air-displacement body swoosh tracking airflow scale.
+        let f_turb_hi = clamp(f_st * 3.0 + 380.0, 240.0, sr * 0.42);
+        let f_turb_lo = clamp(f_st * 0.22, 28.0, (f_turb_hi * 0.35).max(28.0));
         self.turb_lp
             .set_params(SvfMode::LowPass, f_turb_hi, 0.707, 0.0, self.sample_rate);
         self.turb_hp
             .set_params(SvfMode::HighPass, f_turb_lo, 0.707, 0.0, self.sample_rate);
         let bw_t = sqrt(clamp((f_turb_hi - f_turb_lo) / sr, 1.0e-4, 0.5));
-        self.turb_gain = (0.12 + 0.48 * turbulence) / bw_t.max(1.0e-3);
+        self.turb_gain = (0.18 + 0.65 * turbulence) / bw_t.max(1.0e-3);
+
+        // Trailing-edge boundary-layer aerodynamic shear hiss (1.4..4.5 kHz & 4.2..11 kHz):
+        // gives real blade/whip swings crisp air-slicing bite instead of a dull bandpass sweep!
+        let f_edge = clamp(f_st * 4.5 + 1_350.0, 1_100.0, sr * 0.36);
+        let q_edge = 0.70;
+        self.edge_bp
+            .set_params(SvfMode::BandPass, f_edge, q_edge, 0.0, self.sample_rate);
+        let bw_edge = sqrt(clamp(f_edge * q_edge / sr, 1.0e-4, 10.0));
+        self.edge_gain = (0.10 + 0.52 * turbulence) / bw_edge.max(1.0e-3);
+
+        let f_cut = clamp(f_st * 7.5 + 3_800.0, 3_200.0, sr * 0.42);
+        let q_cut = 0.65;
+        self.air_cut_bp
+            .set_params(SvfMode::BandPass, f_cut, q_cut, 0.0, self.sample_rate);
+        let bw_cut = sqrt(clamp(f_cut * q_cut / sr, 1.0e-4, 10.0));
+        self.air_cut_gain = (0.04 + 0.32 * turbulence) / bw_cut.max(1.0e-3);
     }
 }
 
@@ -397,8 +425,9 @@ impl DspNode for AeolianWhoosh {
         self.pressure_sm =
             OnePoleSmoother::new(self.params.pressure_scale_pa, 5.0, ctx.sample_rate);
 
-        // Slow 4 Hz turbulent gust/eddy envelope filter.
+        // Multi-timescale turbulent gust (~4 Hz) & boundary-layer flutter (~16 Hz) filters.
         self.eddy_coeff = exp(-TAU * 4.0 * ctx.sample_rate.inv_f64());
+        self.flutter_coeff = exp(-TAU * 16.0 * ctx.sample_rate.inv_f64());
         self.reset();
         Ok(())
     }
@@ -416,8 +445,11 @@ impl DspNode for AeolianWhoosh {
         self.cavity_bp.reset();
         self.turb_lp.reset();
         self.turb_hp.reset();
+        self.edge_bp.reset();
+        self.air_cut_bp.reset();
         self.eddy_pitch_state = 0.0;
         self.eddy_gust_state = 0.0;
+        self.eddy_flutter_state = 0.0;
         self.update_filters(
             self.params.airspeed_mps,
             self.params.object_diameter_m,
@@ -453,6 +485,8 @@ impl DspNode for AeolianWhoosh {
         let has_cavity = self.config.cavity_mode == CavityMode::Helmholtz;
         let eddy_c = self.eddy_coeff;
         let one_minus_eddy = 1.0 - eddy_c;
+        let flutter_c = self.flutter_coeff;
+        let one_minus_flutter = 1.0 - flutter_c;
 
         for (sample_idx, out_sample) in out[..frames].iter_mut().enumerate() {
             let airspeed = self.airspeed_sm.next_sample();
@@ -461,13 +495,17 @@ impl DspNode for AeolianWhoosh {
             let cavity_freq = self.cavity_freq_sm.next_sample();
             let pressure_scale = self.pressure_sm.next_sample();
 
-            // Update slow eddy pitch/gust states (zero-mean filtered noise).
+            // Update slow eddy pitch/gust & fast aerodynamic shear-flutter states.
             let n_pitch = self.rng.next_bipolar_f64();
             let n_gust = self.rng.next_bipolar_f64();
+            let n_flut = self.rng.next_bipolar_f64();
             self.eddy_pitch_state =
                 flush_denormal_f64(eddy_c * self.eddy_pitch_state + one_minus_eddy * n_pitch * 4.0);
             self.eddy_gust_state =
                 flush_denormal_f64(eddy_c * self.eddy_gust_state + one_minus_eddy * n_gust * 4.0);
+            self.eddy_flutter_state = flush_denormal_f64(
+                flutter_c * self.eddy_flutter_state + one_minus_flutter * n_flut * 3.5,
+            );
 
             if sample_idx % COEFF_UPDATE_STRIDE == 0 {
                 self.update_filters(airspeed, diameter, turbulence, cavity_freq);
@@ -481,7 +519,9 @@ impl DspNode for AeolianWhoosh {
             let u_bound4 = u_bound * u_bound * u_bound * u_bound;
             let dipole_scale = u_v3 / sqrt(1.0 + u_bound4);
 
-            let gust_mod = clamp(1.0 + 0.35 * turbulence * self.eddy_gust_state, 0.35, 1.85);
+            let gust_mod = clamp(1.0 + 0.32 * turbulence * self.eddy_gust_state, 0.35, 1.85);
+            let flutter_mod =
+                clamp(1.0 + 0.24 * turbulence * self.eddy_flutter_state, 0.55, 1.55);
             let master_amp = pressure_scale * dipole_scale * gust_mod;
 
             if master_amp <= 1.0e-12 {
@@ -495,6 +535,8 @@ impl DspNode for AeolianWhoosh {
                 let _ = self
                     .turb_hp
                     .process_sample(self.turb_lp.process_sample(0.0));
+                let _ = self.edge_bp.process_sample(0.0);
+                let _ = self.air_cut_bp.process_sample(0.0);
                 *out_sample = 0.0;
                 continue;
             }
@@ -517,7 +559,12 @@ impl DspNode for AeolianWhoosh {
                 .process_sample(self.turb_lp.process_sample(src_turb));
             let turb = turb_f * self.turb_gain;
 
-            let sample_pa = master_amp * (v2 + h2 + cav + turb);
+            let src_edge = self.rng.next_bipolar_f64();
+            let edge_shear = (self.edge_bp.process_sample(src_edge) * self.edge_gain
+                + self.air_cut_bp.process_sample(src_edge) * self.air_cut_gain)
+                * flutter_mod;
+
+            let sample_pa = master_amp * (v2 + h2 + cav + turb + edge_shear);
             *out_sample = flush_denormal_f64(sample_pa) as f32;
         }
 

@@ -3,7 +3,7 @@
   "meta": {
     "name": "pouring_water",
     "category": "fluid.liquid",
-    "description": "Continuous liquid pouring sound combining a 64-voice MinnaertBubbleStream (power-law bubble radii, rising pinch-off chirp, turbulent flow bed), IndoorShoebox acoustic space, and GameFeelMaster"
+    "description": "Continuous natural pouring water combining a 64-voice MinnaertBubbleStream (warm glugging bubble radii, rising pinch-off chirp, gurgling liquid flow bed), warm IndoorShoebox space, and GameFeelMaster"
   },
   "render": {
     "sample_rate": 48000,
@@ -23,7 +23,7 @@
   },
   "macros": {
     "bubble_rate_hz": {
-      "default": 120.0,
+      "default": 110.0,
       "min": 10.0,
       "max": 800.0,
       "unit": "Hz",
@@ -36,7 +36,7 @@
       "description": "Scale factor multiplying minimum and maximum bubble radii (inversely shifts Minnaert pitch)"
     },
     "flow_turbulence": {
-      "default": 0.4,
+      "default": 0.42,
       "min": 0.0,
       "max": 1.0,
       "description": "Continuous multi-band turbulent liquid rush bed mix"
@@ -52,10 +52,10 @@
       },
       "params": {
         "bubble_rate_hz": "macros.bubble_rate_hz",
-        "radius_min_mm": "0.75 * macros.radius_scale",
-        "radius_max_mm": "4.2 * macros.radius_scale",
-        "radius_exponent": 2.4,
-        "chirp_rate": 0.22,
+        "radius_min_mm": "1.15 * macros.radius_scale",
+        "radius_max_mm": "6.2 * macros.radius_scale",
+        "radius_exponent": 2.15,
+        "chirp_rate": 0.2,
         "flow_turbulence": "macros.flow_turbulence",
         "submersion_depth_m": 0.04,
         "pressure_scale_pa": 1.6
@@ -72,10 +72,10 @@
         ]
       },
       "params": {
-        "wall_absorption": 0.28,
-        "rt60_s": 0.45,
-        "early_mix": 0.42,
-        "wet_mix": 0.35
+        "wall_absorption": 0.38,
+        "rt60_s": 0.38,
+        "early_mix": 0.38,
+        "wet_mix": 0.28
       }
     },
     "master": {

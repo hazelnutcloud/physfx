@@ -19,8 +19,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use physfx_core::dsp::validate_block_finite;
-use physfx_core::math::{TAU, clamp, exp, fabs, flush_denormal_f64};
+use physfx_core::dsp::{SvfMode, ZdfSvf, validate_block_finite};
+use physfx_core::math::{TAU, clamp, exp, fabs, flush_denormal_f64, sin, sqrt};
 use physfx_core::prelude::{
     AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, NodeRng, OnePoleSmoother,
     OversampleFactor, Oversampler, PortDirection, PortSpec, PortType, PrepareContext,
@@ -46,8 +46,11 @@ const LUGRE_SIGMA1: f64 = 0.02;
 /// Normalized viscous sliding damping $\sigma_2$ ($\text{s}/\text{m}$).
 const LUGRE_SIGMA2: f64 = 0.01;
 
-/// Micro-asperity roughness modulation depth (3% deterministic surface irregularity).
-const ASPERITY_DEPTH: f64 = 0.03;
+/// Fast micro-asperity roughness modulation depth (surface pad/rotor grit irregularity).
+const ASPERITY_FAST_DEPTH: f64 = 0.22;
+
+/// Slow macroscopic rotor-warp / pad-chatter modulation depth (organic warble & squeal breakup).
+const ASPERITY_SLOW_DEPTH: f64 = 0.24;
 
 /// Calibrated acoustic radiation impedance factor ($\text{Pa} / (\text{m}/\text{s})$) converting
 /// vibrating modal surface velocity into acoustic pressure at 1 m.
@@ -271,11 +274,17 @@ struct CoupledFrictionCore {
     // Smoothers (substep rate)
     slide_vel_sm: OnePoleSmoother,
     normal_force_sm: OnePoleSmoother,
-    // Deterministic micro-asperity generator
+    // Deterministic multi-scale micro-asperity + rotor-chatter + dry-friction scrape radiation
     rng_seed: [u8; 32],
     rng: NodeRng,
-    asperity_state: f64,
-    asperity_coeff: f64,
+    asperity_fast: f64,
+    asperity_fast_coeff: f64,
+    asperity_slow: f64,
+    asperity_slow_coeff: f64,
+    chatter_phase: f64,
+    scrape_lo_svf: ZdfSvf,
+    scrape_mid_svf: ZdfSvf,
+    scrape_hi_svf: ZdfSvf,
 }
 
 impl CoupledFrictionCore {
@@ -293,8 +302,14 @@ impl CoupledFrictionCore {
             normal_force_sm: OnePoleSmoother::new(40.0, 5.0, SampleRate::HZ_48000),
             rng_seed: [0u8; 32],
             rng: NodeRng::from_seed([0u8; 32]),
-            asperity_state: 0.0,
-            asperity_coeff: 0.9,
+            asperity_fast: 0.0,
+            asperity_fast_coeff: 0.9,
+            asperity_slow: 0.0,
+            asperity_slow_coeff: 0.999,
+            chatter_phase: 0.0,
+            scrape_lo_svf: ZdfSvf::new(),
+            scrape_mid_svf: ZdfSvf::new(),
+            scrape_hi_svf: ZdfSvf::new(),
         }
     }
 
@@ -310,7 +325,14 @@ impl CoupledFrictionCore {
         let mut y_total = 0.0f64;
         for (idx, m_spec) in self.base_modes.iter().enumerate() {
             let mode = &mut self.modes[idx];
-            let freq_hz = m_spec.freq_hz * inv_size;
+            // Subtle doublet/asymmetry splitting on rotating disc/pad modes produces authentic
+            // ragged multi-partial brake-squeal beating instead of a pure single-sine whistle.
+            let doublet_detune = if idx % 2 == 1 {
+                1.0 + 0.0085 * (((idx / 2) % 3) as f64 + 1.0) * 0.5
+            } else {
+                1.0
+            };
+            let freq_hz = m_spec.freq_hz * inv_size * doublet_detune;
             if freq_hz >= nyquist_safe || freq_hz < 5.0 {
                 mode.active = false;
                 mode.q = 0.0;
@@ -323,14 +345,19 @@ impl CoupledFrictionCore {
             mode.active = true;
             let omega = TAU * freq_hz;
             let omega_sq = omega * omega;
-            let gamma_base = preset.rayleigh_alpha0 + preset.rayleigh_beta * omega_sq;
+            // High-Q disc/rotor friction resonance: scale recalibrated impact alpha0 gently
+            // so stick-slip reliably self-excites at realistic brake loads and decays cleanly on stop.
+            let gamma_base = 0.28 * preset.rayleigh_alpha0 + preset.rayleigh_beta * omega_sq;
             // Strictly positive damping bounded below critical damping for resonant squeal.
             let gamma = clamp(gamma_base * damp_scale, 0.25, 0.45 * omega);
 
             // Slightly increasing effective modal mass for higher bending modes keeps modal
             // participation realistic across the spectrum.
-            let mass = base_mass * (1.0 + 0.08 * (idx as f64));
-            let phi = m_spec.gain;
+            let mass = base_mass * (1.0 + 0.05 * (idx as f64));
+            // Emphasize upper-mid squeal modes (modes 2..10) slightly so multiple inharmonic
+            // disc bending modes compete rather than locking purely onto mode 0.
+            let mode_boost = if (1..=9).contains(&idx) { 1.18 } else { 1.0 };
+            let phi = m_spec.gain * mode_boost;
 
             let half_h_omega_sq = 0.25 * h * h * omega_sq;
             let denom = 1.0 + h * gamma + half_h_omega_sq;
@@ -348,6 +375,30 @@ impl CoupledFrictionCore {
             y_total += phi * mode.c_f;
         }
         self.y_total = y_total;
+
+        // Configure dry-friction pad/rotor broadband scraping filters scaled by size_scale.
+        let scrape_scale = clamp(inv_size, 0.35, 3.5);
+        self.scrape_lo_svf.set_params(
+            SvfMode::BandPass,
+            clamp(280.0 * scrape_scale, 90.0, 900.0),
+            0.9,
+            0.0,
+            self.substep_rate,
+        );
+        self.scrape_mid_svf.set_params(
+            SvfMode::BandPass,
+            clamp(1950.0 * scrape_scale, 600.0, sr_sub * 0.25),
+            1.15,
+            0.0,
+            self.substep_rate,
+        );
+        self.scrape_hi_svf.set_params(
+            SvfMode::BandPass,
+            clamp(5200.0 * scrape_scale, 1800.0, sr_sub * 0.32),
+            0.95,
+            0.0,
+            self.substep_rate,
+        );
     }
 
     /// Evaluates the exact exponential-integrated LuGre bristle state and passive friction force
@@ -402,13 +453,35 @@ impl CoupledFrictionCore {
         let v_slide = self.slide_vel_sm.next_sample();
         let f_n = self.normal_force_sm.next_sample();
 
-        // Update band-limited micro-asperity roughness (vanishes when stationary).
-        let asp_noise = self.rng.next_bipolar_f64();
-        self.asperity_state = flush_denormal_f64(
-            self.asperity_coeff * self.asperity_state + (1.0 - self.asperity_coeff) * asp_noise,
+        // Update two-timescale stochastic pad/rotor surface roughness + wheel-runout chatter
+        // (strictly vanishes when stationary or unloaded so passive decay & zero-force silence hold).
+        let asp_n1 = self.rng.next_bipolar_f64();
+        let asp_n2 = self.rng.next_bipolar_f64();
+        self.asperity_fast = flush_denormal_f64(
+            self.asperity_fast_coeff * self.asperity_fast
+                + (1.0 - self.asperity_fast_coeff) * asp_n1,
         );
+        self.asperity_slow = flush_denormal_f64(
+            self.asperity_slow_coeff * self.asperity_slow
+                + (1.0 - self.asperity_slow_coeff) * asp_n2,
+        );
+        // Wheel rotation runout modulation (~5..25 Hz proportional to slide speed).
+        let runout_hz = clamp(2.8 * fabs(v_slide) / params.size_scale.max(0.2), 0.0, 35.0);
+        self.chatter_phase += TAU * runout_hz * h;
+        if self.chatter_phase >= TAU {
+            self.chatter_phase -= TAU;
+        }
         let slide_activity = clamp(fabs(v_slide) / 0.02, 0.0, 1.0);
-        let asperity_factor = 1.0 + ASPERITY_DEPTH * slide_activity * self.asperity_state;
+        let runout_mod = 0.14 * sin(self.chatter_phase);
+        let asperity_factor = clamp(
+            1.0 + slide_activity
+                * (ASPERITY_FAST_DEPTH * self.asperity_fast
+                    + ASPERITY_SLOW_DEPTH * self.asperity_slow
+                    + runout_mod),
+            0.55,
+            1.55,
+        );
+        let f_n_eff = f_n * clamp(1.0 + slide_activity * (0.16 * self.asperity_slow + runout_mod), 0.65, 1.40);
 
         // 1. Compute instantaneous free surface velocity v_free from current modal state & F^n.
         let mut v_free = 0.0f64;
@@ -424,17 +497,16 @@ impl CoupledFrictionCore {
         let v_rhs = v_slide - v_free;
         let y_tot = self.y_total;
 
-        let (v_rel_sol, force_sol, z_sol) = if f_n <= 0.0 || y_tot <= 0.0 {
-            let (f0, z0) = self.eval_lugre_force(v_rhs, f_n, params, asperity_factor, h);
+        let (v_rel_sol, force_sol, z_sol) = if f_n_eff <= 0.0 || y_tot <= 0.0 {
+            let (f0, z0) = self.eval_lugre_force(v_rhs, f_n_eff, params, asperity_factor, h);
             (v_rhs, f0, z0)
         } else {
-            let f_max_elastic =
-                f_n * params.mu_static.max(params.mu_kinetic) * (1.0 + ASPERITY_DEPTH);
+            let f_max_elastic = f_n_eff * params.mu_static.max(params.mu_kinetic) * 1.6;
             let mut lo = (v_rhs - y_tot * f_max_elastic).min(0.0) - 1.0;
             let mut hi = (v_rhs + y_tot * f_max_elastic).max(0.0) + 1.0;
 
             let eval_r = |v: f64| -> (f64, f64, f64) {
-                let (f, z) = self.eval_lugre_force(v, f_n, params, asperity_factor, h);
+                let (f, z) = self.eval_lugre_force(v, f_n_eff, params, asperity_factor, h);
                 (v + y_tot * f - v_rhs, f, z)
             };
 
@@ -496,7 +568,21 @@ impl CoupledFrictionCore {
         }
         self.prev_force = flush_denormal_f64(force_sol);
 
-        flush_denormal_f64(ACOUSTIC_RADIATION_PA_PER_MPS * rad_vel)
+        // 4. Direct broadband dry-friction pad/rotor scraping & grinding radiation
+        // strictly coupled to active slip speed & normal load (zero when stopped or unloaded).
+        let scrape_drive = if f_n_eff > 0.0 && slide_activity > 1.0e-6 {
+            let slip = fabs(v_rel_sol).min(8.0);
+            let load_scale = sqrt(f_n_eff.min(2000.0) / 40.0);
+            slide_activity * load_scale * sqrt(slip) * (0.65 + 0.55 * fabs(self.asperity_fast))
+        } else {
+            0.0
+        };
+        let sn = self.rng.next_bipolar_f64() * scrape_drive;
+        let scrape_pa = 0.55 * self.scrape_lo_svf.process_sample(sn)
+            + 0.85 * self.scrape_mid_svf.process_sample(sn)
+            + 0.50 * self.scrape_hi_svf.process_sample(sn);
+
+        flush_denormal_f64(ACOUSTIC_RADIATION_PA_PER_MPS * rad_vel + scrape_pa)
     }
 
     fn total_energy(&self) -> f64 {
@@ -599,9 +685,15 @@ impl DspNode for CoupledFrictionModal {
         self.core.rng_seed =
             NodeRng::derive_seed(ctx.global_seed, "node", &ctx.node_id, ctx.variation_index);
         self.core.rng = NodeRng::from_seed(self.core.rng_seed);
-        // 2 kHz one-pole lowpass smoothing for micro-asperity surface texture.
-        self.core.asperity_coeff = exp(-TAU * 2_000.0 * sub_sr.inv_f64());
-        self.core.asperity_state = 0.0;
+        // Two-timescale roughness: ~650 Hz pad grit + ~12 Hz macroscopic rotor chatter.
+        self.core.asperity_fast_coeff = exp(-TAU * 650.0 * sub_sr.inv_f64());
+        self.core.asperity_slow_coeff = exp(-TAU * 12.0 * sub_sr.inv_f64());
+        self.core.asperity_fast = 0.0;
+        self.core.asperity_slow = 0.0;
+        self.core.chatter_phase = 0.0;
+        self.core.scrape_lo_svf.reset();
+        self.core.scrape_mid_svf.reset();
+        self.core.scrape_hi_svf.reset();
         self.core.bristle_z = 0.0;
         self.core.prev_force = 0.0;
         self.core.prev_v_rel = self.params.slide_velocity_mps;
@@ -617,7 +709,12 @@ impl DspNode for CoupledFrictionModal {
         self.core.bristle_z = 0.0;
         self.core.prev_force = 0.0;
         self.core.prev_v_rel = self.params.slide_velocity_mps;
-        self.core.asperity_state = 0.0;
+        self.core.asperity_fast = 0.0;
+        self.core.asperity_slow = 0.0;
+        self.core.chatter_phase = 0.0;
+        self.core.scrape_lo_svf.reset();
+        self.core.scrape_mid_svf.reset();
+        self.core.scrape_hi_svf.reset();
         self.core.rng = NodeRng::from_seed(self.core.rng_seed);
         self.core.slide_vel_sm.reset(self.params.slide_velocity_mps);
         self.core.normal_force_sm.reset(self.params.normal_force_n);

@@ -3,7 +3,7 @@
   "meta": {
     "name": "friedlander_blast",
     "category": "weapon.explosion",
-    "description": "Modified Friedlander TNT-yield blast overpressure wave with causal GameFeelMaster sub-punch and offline loudness normalization"
+    "description": "Close-range 2 kg TNT high-explosive shockwave detonation (Modified Friedlander blast overpressure + supersonic detonation gas plume) with GameFeelMaster"
   },
   "render": {
     "sample_rate": 48000,
@@ -41,7 +41,7 @@
       "default": 0.65,
       "min": 0.0,
       "max": 1.0,
-      "description": "Cinematic pitch-swept sub-harmonic punch intensity"
+      "description": "Cinematic acoustic chest-thump punch intensity"
     }
   },
   "events": [
@@ -61,9 +61,10 @@
       "params": {
         "yield_kg": "macros.yield_kg",
         "source_ref_m": "macros.standoff_m",
-        "rise_time_us": 55.0,
+        "rise_time_us": 38.0,
         "azimuth_deg": 0.0,
-        "weak_shock_broadening": 0.25
+        "weak_shock_broadening": 0.16,
+        "gas_turbulence": 1.1
       }
     },
     "master": {
@@ -73,13 +74,13 @@
         "lookahead_ms": 2.0
       },
       "params": {
-        "mic_sensitivity_spl_db": 176.0,
-        "mic_overload": 0.4,
-        "transient_attack": 0.3,
-        "sub_punch_db": "8.0 * macros.sub_punch",
-        "sub_start_hz": 88.0,
-        "sub_end_hz": 34.0,
-        "sub_decay_ms": 140.0,
+        "mic_sensitivity_spl_db": 163.0,
+        "mic_overload": 0.58,
+        "transient_attack": 0.35,
+        "sub_punch_db": "5.5 * macros.sub_punch",
+        "sub_start_hz": 78.0,
+        "sub_end_hz": 32.0,
+        "sub_decay_ms": 110.0,
         "true_peak_dbtp": -1.0
       }
     }

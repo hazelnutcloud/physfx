@@ -500,6 +500,7 @@ fn friedlander_hopkinson_cranz_8x_yield_doubles_positive_phase_at_equal_z() {
             source_ref_m: 5.0,
             rise_time_us: 45.0,
             azimuth_deg: 0.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -513,6 +514,7 @@ fn friedlander_hopkinson_cranz_8x_yield_doubles_positive_phase_at_equal_z() {
             source_ref_m: 10.0,
             rise_time_us: 45.0,
             azimuth_deg: 0.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -586,6 +588,7 @@ fn friedlander_calibration_directivity_broadening_bandlimit_and_polyphony() {
             rise_time_us: 45.0,
             azimuth_deg: 0.0,
             weak_shock_broadening: 0.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -617,6 +620,7 @@ fn friedlander_calibration_directivity_broadening_bandlimit_and_polyphony() {
             decay_alpha: 1.8,
             rise_time_us: 45.0,
             azimuth_deg: 180.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -639,6 +643,7 @@ fn friedlander_calibration_directivity_broadening_bandlimit_and_polyphony() {
             rise_time_us: 45.0,
             azimuth_deg: 0.0,
             weak_shock_broadening: 1.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -662,6 +667,7 @@ fn friedlander_calibration_directivity_broadening_bandlimit_and_polyphony() {
             positive_phase_ms: 3.0,
             decay_alpha: 1.5,
             rise_time_us: 0.0,
+            gas_turbulence: 0.0,
             ..FriedlanderBlastParams::default()
         },
     )
@@ -1386,4 +1392,55 @@ fn extreme_parameter_stability_sweep_zero_nan_or_inf() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn recalibrated_materials_have_realistic_default_decay_at_unit_damping() {
+    // Regression guard for Stage 3B material table recalibration:
+    // At default damping_scale = 1.0, everyday materials must decay naturally rather than
+    // sustaining like 5-10 second church bells!
+    let sr = SampleRate::HZ_48000;
+    let total = 96_000usize; // 2.0 s
+    let mut imp = vec![0.0f32; total];
+    imp[16] = 100.0;
+
+    let cases: &[(MaterialKind, f64)] = &[
+        (MaterialKind::Wood, -40.0),     // dry woody knock drops >40 dB by 0.5..1.0 s
+        (MaterialKind::Concrete, -45.0), // stony thud drops >45 dB by 0.5..1.0 s
+        (MaterialKind::Steel, -25.0),    // realistic steel bar drops >25 dB by 1.2..2.0 s
+        (MaterialKind::Glass, -22.0),    // crystalline glass drops >22 dB by 1.2..2.0 s
+    ];
+
+    for &(mat, max_late_db) in cases {
+        let mut bank = ModalBank::new(
+            ModalBankConfig {
+                material: mat,
+                mode_count: 32,
+                modes: Vec::new(),
+            },
+            ModalBankParams {
+                damping_scale: 1.0,
+                residual_mix: 0.25,
+                ..ModalBankParams::default()
+            },
+        )
+        .unwrap();
+        bank.prepare(&prep_ctx(sr, "mat_decay")).unwrap();
+        let out = render_processor(&mut bank, sr, &imp, &[(16, 1.0)]);
+
+        let rms_slice = |s: &[f32]| -> f64 {
+            (s.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / (s.len() as f64)).sqrt()
+        };
+        let early = rms_slice(&out[16..4_800]); // 0..100 ms
+        let late_window = match mat {
+            MaterialKind::Wood | MaterialKind::Concrete => &out[24_000..48_000], // 0.5..1.0 s
+            _ => &out[57_600..96_000],                                           // 1.2..2.0 s
+        };
+        let late = rms_slice(late_window);
+        let rel_db = 20.0 * (late / early.max(1.0e-12)).log10();
+        assert!(
+            rel_db <= max_late_db,
+            "{mat:?} at damping_scale=1.0 decayed too slowly: {rel_db:.1} dB (expected <= {max_late_db:.1} dB)"
+        );
+    }
 }

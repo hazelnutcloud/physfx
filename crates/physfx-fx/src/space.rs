@@ -92,9 +92,42 @@ const PARAM_EARLY_MIX: usize = 2;
 const PARAM_WET_MIX: usize = 3;
 
 const FDN_CHANNELS: usize = 8;
+const FDN_DIFF_STAGES: usize = 4;
+const ER_DIFF_STAGES: usize = 2;
 const MAX_EARLY_TAPS: usize = 32;
 const MAX_EARLY_DELAY_S: f64 = 0.85;
 const MAX_LOOP_GAIN: f64 = 0.9995;
+
+/// Strictly unitary ($|H(e^{j\omega})| \equiv 1$) zero-allocation Schroeder allpass diffuser.
+#[derive(Clone, Debug)]
+struct SchroederAllpass {
+    delay: DelayLine64,
+    delay_samples: usize,
+    gain: f64,
+}
+
+impl SchroederAllpass {
+    fn new(delay_samples: usize, gain: f64) -> Self {
+        let d = delay_samples.max(1);
+        Self {
+            delay: DelayLine64::new(d + 2),
+            delay_samples: d,
+            gain: clamp(gain, -0.85, 0.85),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.delay.reset();
+    }
+
+    #[inline]
+    fn process(&mut self, x: f64) -> f64 {
+        let d = self.delay.read_int(self.delay_samples);
+        let w = flush_denormal_f64(x + self.gain * d);
+        self.delay.push(w);
+        flush_denormal_f64(d - self.gain * w)
+    }
+}
 
 /// Room or outdoor environment synthesis mode for [`AcousticSpace`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -412,10 +445,14 @@ pub struct AcousticSpace {
     early_pre_dark_r: PassiveOnePoleLp,
     early_out_lp_l: PassiveOnePoleLp,
     early_out_lp_r: PassiveOnePoleLp,
+    er_diff_l: [SchroederAllpass; ER_DIFF_STAGES],
+    er_diff_r: [SchroederAllpass; ER_DIFF_STAGES],
     early_taps: [EarlyTap; MAX_EARLY_TAPS],
     early_tap_count: usize,
 
-    // 8-channel modulated unitary Hadamard FDN.
+    // 4-stage cascaded stereo allpass input diffuser + 8-channel modulated unitary Hadamard FDN.
+    fdn_diff_l: [SchroederAllpass; FDN_DIFF_STAGES],
+    fdn_diff_r: [SchroederAllpass; FDN_DIFF_STAGES],
     fdn_delays: [DelayLine64; FDN_CHANNELS],
     fdn_base_len: [f64; FDN_CHANNELS],
     fdn_mod_depth: [f64; FDN_CHANNELS],
@@ -423,6 +460,8 @@ pub struct AcousticSpace {
     fdn_damp: [FdnDampingFilter; FDN_CHANNELS],
     fdn_out_lp_l: PassiveOnePoleLp,
     fdn_out_lp_r: PassiveOnePoleLp,
+    fdn_out_lp2_l: PassiveOnePoleLp,
+    fdn_out_lp2_r: PassiveOnePoleLp,
 
     // Smoothed parameters.
     wall_abs_smooth: OnePoleSmoother,
@@ -448,6 +487,10 @@ impl AcousticSpace {
 
         let sr = SampleRate::HZ_48000;
         let fdn_delays = core::array::from_fn(|_| DelayLine64::new(64));
+        let er_diff_l = core::array::from_fn(|_| SchroederAllpass::new(32, 0.4));
+        let er_diff_r = core::array::from_fn(|_| SchroederAllpass::new(37, 0.4));
+        let fdn_diff_l = core::array::from_fn(|_| SchroederAllpass::new(64, 0.55));
+        let fdn_diff_r = core::array::from_fn(|_| SchroederAllpass::new(71, 0.55));
         let mut node = Self {
             wall_abs_smooth: OnePoleSmoother::new(params.wall_absorption, 5.0, sr),
             rt60_smooth: OnePoleSmoother::new(params.rt60_s, 5.0, sr),
@@ -465,8 +508,12 @@ impl AcousticSpace {
             early_pre_dark_r: PassiveOnePoleLp::new(),
             early_out_lp_l: PassiveOnePoleLp::new(),
             early_out_lp_r: PassiveOnePoleLp::new(),
+            er_diff_l,
+            er_diff_r,
             early_taps: [EarlyTap::zero(); MAX_EARLY_TAPS],
             early_tap_count: 0,
+            fdn_diff_l,
+            fdn_diff_r,
             fdn_delays,
             fdn_base_len: [64.0; FDN_CHANNELS],
             fdn_mod_depth: [0.0; FDN_CHANNELS],
@@ -474,6 +521,8 @@ impl AcousticSpace {
             fdn_damp: [FdnDampingFilter::new(); FDN_CHANNELS],
             fdn_out_lp_l: PassiveOnePoleLp::new(),
             fdn_out_lp_r: PassiveOnePoleLp::new(),
+            fdn_out_lp2_l: PassiveOnePoleLp::new(),
+            fdn_out_lp2_r: PassiveOnePoleLp::new(),
             last_damp_abs: -1.0,
             last_damp_rt60: -1.0,
             coeff_dirty: true,
@@ -671,14 +720,57 @@ impl AcousticSpace {
         let pre_dark_fc = match self.config.space_mode {
             SpaceMode::IndoorShoebox => 2800.0,
             SpaceMode::OutdoorTerrain => match self.config.terrain_preset {
-                TerrainPreset::OpenValley => 2200.0,
-                TerrainPreset::Forest => 1400.0,
-                TerrainPreset::UrbanCanyon => 3600.0,
-                TerrainPreset::Mountain => 1800.0,
+                TerrainPreset::OpenValley => 1600.0,
+                TerrainPreset::Forest => 1100.0,
+                TerrainPreset::UrbanCanyon => 3000.0,
+                TerrainPreset::Mountain => 1300.0,
             },
         };
         self.early_pre_dark_l.set_cutoff(pre_dark_fc, sr);
         self.early_pre_dark_r.set_cutoff(pre_dark_fc, sr);
+
+        // Build early-reflection dispersion allpasses (eliminating metallic slap-back clicks
+        // on OutdoorTerrain velvet taps and softening 2nd-order room flutter).
+        let (er_ms_l, er_ms_r, er_gains): ([f64; ER_DIFF_STAGES], [f64; ER_DIFF_STAGES], [f64; ER_DIFF_STAGES]) =
+            match self.config.space_mode {
+                SpaceMode::IndoorShoebox => ([2.3, 4.9], [2.9, 5.7], [0.28, 0.22]),
+                SpaceMode::OutdoorTerrain => match self.config.terrain_preset {
+                    TerrainPreset::OpenValley => ([6.3, 13.7], [7.9, 16.3], [0.58, 0.52]),
+                    TerrainPreset::Forest => ([4.7, 10.3], [5.9, 12.1], [0.62, 0.55]),
+                    TerrainPreset::UrbanCanyon => ([4.1, 9.7], [5.3, 11.3], [0.48, 0.44]),
+                    TerrainPreset::Mountain => ([8.9, 19.3], [10.7, 22.9], [0.60, 0.54]),
+                },
+            };
+        for st in 0..ER_DIFF_STAGES {
+            let dl = next_prime((round(er_ms_l[st] * 0.001 * fs) as usize).max(11));
+            let dr = next_prime((round(er_ms_r[st] * 0.001 * fs) as usize).max(13));
+            self.er_diff_l[st] = SchroederAllpass::new(dl, er_gains[st]);
+            self.er_diff_r[st] = SchroederAllpass::new(dr, er_gains[st]);
+        }
+
+        // Build 4-stage cascaded stereo Schroeder allpass input diffuser for the FDN.
+        let (fdn_ms_l, fdn_ms_r, fdn_gains): (
+            [f64; FDN_DIFF_STAGES],
+            [f64; FDN_DIFF_STAGES],
+            [f64; FDN_DIFF_STAGES],
+        ) = match self.config.space_mode {
+            SpaceMode::IndoorShoebox => (
+                [3.1, 5.7, 9.3, 14.9],
+                [3.7, 6.4, 10.7, 16.3],
+                [0.58, 0.56, 0.54, 0.50],
+            ),
+            SpaceMode::OutdoorTerrain => (
+                [5.3, 9.7, 16.7, 26.3],
+                [6.1, 11.3, 19.1, 29.3],
+                [0.64, 0.62, 0.58, 0.54],
+            ),
+        };
+        for st in 0..FDN_DIFF_STAGES {
+            let dl = next_prime((round(fdn_ms_l[st] * 0.001 * fs) as usize).max(17));
+            let dr = next_prime((round(fdn_ms_r[st] * 0.001 * fs) as usize).max(19));
+            self.fdn_diff_l[st] = SchroederAllpass::new(dl, fdn_gains[st]);
+            self.fdn_diff_r[st] = SchroederAllpass::new(dr, fdn_gains[st]);
+        }
 
         // 2. Build 8-channel prime-length FDN delay lines and smooth quadrature LFOs.
         let base_delay_s = match self.config.space_mode {
@@ -687,18 +779,22 @@ impl AcousticSpace {
                 let vol = lx * ly * lz;
                 let area = 2.0 * (lx * ly + ly * lz + lz * lx);
                 let mfp = (4.0 * vol) / area.max(1.0e-6);
-                clamp((mfp / c) * 2.2, 0.011, 0.085)
+                clamp((mfp / c) * 2.2, 0.013, 0.085)
             }
             SpaceMode::OutdoorTerrain => match self.config.terrain_preset {
-                TerrainPreset::OpenValley => 0.033,
-                TerrainPreset::Forest => 0.023,
-                TerrainPreset::UrbanCanyon => 0.019,
-                TerrainPreset::Mountain => 0.047,
+                TerrainPreset::OpenValley => 0.044,
+                TerrainPreset::Forest => 0.029,
+                TerrainPreset::UrbanCanyon => 0.024,
+                TerrainPreset::Mountain => 0.058,
             },
         };
 
         const SPREAD_RATIOS: [f64; FDN_CHANNELS] = [1.00, 1.13, 1.29, 1.47, 1.67, 1.91, 2.18, 2.49];
         const LFO_RATES_HZ: [f64; FDN_CHANNELS] = [0.17, 0.23, 0.29, 0.31, 0.37, 0.41, 0.47, 0.53];
+        let mod_s = match self.config.space_mode {
+            SpaceMode::IndoorShoebox => 0.00038,
+            SpaceMode::OutdoorTerrain => 0.00058,
+        };
 
         let mut prev_prime = 31usize;
         for ch in 0..FDN_CHANNELS {
@@ -706,7 +802,7 @@ impl AcousticSpace {
             let prime_len = next_prime(target_samples.max(prev_prime + 2));
             prev_prime = prime_len;
 
-            let max_mod = (0.00032 * fs).min((prime_len as f64) * 0.12);
+            let max_mod = (mod_s * fs).min((prime_len as f64) * 0.12);
             self.fdn_base_len[ch] = prime_len as f64;
             self.fdn_mod_depth[ch] = max_mod;
             self.fdn_delays[ch] = DelayLine64::new(prime_len + ceil(max_mod) as usize + 8);
@@ -730,13 +826,13 @@ impl AcousticSpace {
         let abs_clamped = clamp(wall_abs, 0.01, 0.99);
 
         let hf_rt60_scale = match self.config.space_mode {
-            SpaceMode::IndoorShoebox => 1.0 - 0.65 * abs_clamped,
+            SpaceMode::IndoorShoebox => 1.0 - 0.68 * abs_clamped,
             SpaceMode::OutdoorTerrain => {
                 let preset_hf = match self.config.terrain_preset {
-                    TerrainPreset::OpenValley => 0.45,
-                    TerrainPreset::Forest => 0.30,
-                    TerrainPreset::UrbanCanyon => 0.65,
-                    TerrainPreset::Mountain => 0.40,
+                    TerrainPreset::OpenValley => 0.30,
+                    TerrainPreset::Forest => 0.20,
+                    TerrainPreset::UrbanCanyon => 0.52,
+                    TerrainPreset::Mountain => 0.26,
                 };
                 preset_hf * (1.0 - 0.50 * abs_clamped)
             }
@@ -752,28 +848,34 @@ impl AcousticSpace {
 
         // Gentle output air/surface low-pass matching environment brightness.
         let er_lp_fc = match self.config.space_mode {
-            SpaceMode::IndoorShoebox => 14000.0 - 10500.0 * abs_clamped,
+            SpaceMode::IndoorShoebox => 13500.0 - 10000.0 * abs_clamped,
             SpaceMode::OutdoorTerrain => match self.config.terrain_preset {
-                TerrainPreset::OpenValley => 8500.0 - 5000.0 * abs_clamped,
-                TerrainPreset::Forest => 5200.0 - 3200.0 * abs_clamped,
-                TerrainPreset::UrbanCanyon => 11500.0 - 6500.0 * abs_clamped,
-                TerrainPreset::Mountain => 7200.0 - 4500.0 * abs_clamped,
+                TerrainPreset::OpenValley => 5200.0 - 3000.0 * abs_clamped,
+                TerrainPreset::Forest => 3400.0 - 2000.0 * abs_clamped,
+                TerrainPreset::UrbanCanyon => 8800.0 - 5000.0 * abs_clamped,
+                TerrainPreset::Mountain => 4400.0 - 2600.0 * abs_clamped,
             },
         };
         self.early_out_lp_l.set_cutoff(er_lp_fc, self.sample_rate);
         self.early_out_lp_r.set_cutoff(er_lp_fc, self.sample_rate);
 
         let tail_lp_fc = match self.config.space_mode {
-            SpaceMode::IndoorShoebox => 15000.0 - 9000.0 * abs_clamped,
+            SpaceMode::IndoorShoebox => 14000.0 - 8500.0 * abs_clamped,
             SpaceMode::OutdoorTerrain => match self.config.terrain_preset {
-                TerrainPreset::OpenValley => 5800.0 - 3000.0 * abs_clamped,
-                TerrainPreset::Forest => 3800.0 - 2000.0 * abs_clamped,
-                TerrainPreset::UrbanCanyon => 8800.0 - 4500.0 * abs_clamped,
-                TerrainPreset::Mountain => 4600.0 - 2400.0 * abs_clamped,
+                TerrainPreset::OpenValley => 3200.0 - 1700.0 * abs_clamped,
+                TerrainPreset::Forest => 2200.0 - 1200.0 * abs_clamped,
+                TerrainPreset::UrbanCanyon => 6200.0 - 3200.0 * abs_clamped,
+                TerrainPreset::Mountain => 2600.0 - 1400.0 * abs_clamped,
             },
         };
         self.fdn_out_lp_l.set_cutoff(tail_lp_fc, self.sample_rate);
         self.fdn_out_lp_r.set_cutoff(tail_lp_fc, self.sample_rate);
+        let tail_lp2_fc = match self.config.space_mode {
+            SpaceMode::IndoorShoebox => (tail_lp_fc * 1.45).min(19000.0),
+            SpaceMode::OutdoorTerrain => (tail_lp_fc * 1.15).min(12000.0),
+        };
+        self.fdn_out_lp2_l.set_cutoff(tail_lp2_fc, self.sample_rate);
+        self.fdn_out_lp2_r.set_cutoff(tail_lp2_fc, self.sample_rate);
 
         self.last_damp_abs = wall_abs;
         self.last_damp_rt60 = rt60_s;
@@ -813,6 +915,14 @@ impl DspNode for AcousticSpace {
         self.early_pre_dark_r.reset();
         self.early_out_lp_l.reset();
         self.early_out_lp_r.reset();
+        for st in 0..ER_DIFF_STAGES {
+            self.er_diff_l[st].reset();
+            self.er_diff_r[st].reset();
+        }
+        for st in 0..FDN_DIFF_STAGES {
+            self.fdn_diff_l[st].reset();
+            self.fdn_diff_r[st].reset();
+        }
 
         for ch in 0..FDN_CHANNELS {
             self.fdn_delays[ch].reset();
@@ -821,6 +931,8 @@ impl DspNode for AcousticSpace {
         }
         self.fdn_out_lp_l.reset();
         self.fdn_out_lp_r.reset();
+        self.fdn_out_lp2_l.reset();
+        self.fdn_out_lp2_r.reset();
 
         self.wall_abs_smooth.reset(self.params.wall_absorption);
         self.rt60_smooth.reset(self.params.rt60_s);
@@ -914,8 +1026,19 @@ impl DspNode for AcousticSpace {
             }
             er_l = self.early_out_lp_l.process(er_l);
             er_r = self.early_out_lp_r.process(er_r);
+            for st in 0..ER_DIFF_STAGES {
+                er_l = self.er_diff_l[st].process(er_l);
+                er_r = self.er_diff_r[st].process(er_r);
+            }
 
-            // 2. Modulated 8-channel unitary Walsh-Hadamard FDN.
+            // 2. 4-stage cascaded allpass input diffusion -> modulated 8-ch unitary Hadamard FDN.
+            let mut diff_l = 0.72 * dry_l + 0.35 * er_l;
+            let mut diff_r = 0.72 * dry_r + 0.35 * er_r;
+            for st in 0..FDN_DIFF_STAGES {
+                diff_l = self.fdn_diff_l[st].process(diff_l);
+                diff_r = self.fdn_diff_r[st].process(diff_r);
+            }
+
             let mut fdn_read = [0.0f64; FDN_CHANNELS];
             for ch in 0..FDN_CHANNELS {
                 let lfo = self.fdn_lfos[ch].next_sample();
@@ -927,10 +1050,10 @@ impl DspNode for AcousticSpace {
             let mixed = hadamard8_unitary(fdn_read);
 
             // Asymmetric stereo injection into the 8 orthogonal FDN channels.
-            let inj_a = (dry_l + 0.25 * dry_r) * INV_SQRT_8;
-            let inj_b = (dry_r + 0.25 * dry_l) * INV_SQRT_8;
-            let inj_c = (dry_l - 0.25 * dry_r) * INV_SQRT_8;
-            let inj_d = (dry_r - 0.25 * dry_l) * INV_SQRT_8;
+            let inj_a = (diff_l + 0.25 * diff_r) * INV_SQRT_8;
+            let inj_b = (diff_r + 0.25 * diff_l) * INV_SQRT_8;
+            let inj_c = (diff_l - 0.25 * diff_r) * INV_SQRT_8;
+            let inj_d = (diff_r - 0.25 * diff_l) * INV_SQRT_8;
             let inj: [f64; FDN_CHANNELS] =
                 [inj_a, inj_b, -inj_c, inj_d, inj_c, -inj_b, -inj_a, -inj_d];
 
@@ -950,8 +1073,12 @@ impl DspNode for AcousticSpace {
                     + fdn_read[7])
                     * INV_SQRT_8;
 
-            let late_l = self.fdn_out_lp_l.process(late_l_raw);
-            let late_r = self.fdn_out_lp_r.process(late_r_raw);
+            let late_l = self
+                .fdn_out_lp2_l
+                .process(self.fdn_out_lp_l.process(late_l_raw));
+            let late_r = self
+                .fdn_out_lp2_r
+                .process(self.fdn_out_lp_r.process(late_r_raw));
 
             // 3. Equal-power early/late blend + linear dry/wet mix.
             let er_w = sqrt(early_mix);

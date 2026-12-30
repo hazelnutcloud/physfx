@@ -2,61 +2,61 @@
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 440.0,
-    "description": "Dense isotropic steel plate/bar modal distribution with low Rayleigh loss and crisp metallic sustain.",
+    "description": "Dense isotropic steel plate/bar modal distribution with realistic everyday metallic damping and crisp upper-band sheen.",
     "material": "steel",
-    "rayleigh_alpha0": 0.65,
-    "rayleigh_beta": 8e-9,
-    "residual_cutoff_hz": 3200.0,
-    "residual_decay_ms": 3.5
+    "rayleigh_alpha0": 5.2,
+    "rayleigh_beta": 1.8e-9,
+    "residual_cutoff_hz": 2800.0,
+    "residual_decay_ms": 4.5
   },
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 520.0,
-    "description": "Lightweight bright aluminum alloy with elevated fundamental and slightly faster upper-band viscoelastic damping.",
+    "description": "Lightweight bright aluminum alloy with elevated fundamental, crisp transient ping, and natural upper-band damping.",
     "material": "aluminum",
-    "rayleigh_alpha0": 0.95,
-    "rayleigh_beta": 1.2e-8,
-    "residual_cutoff_hz": 3600.0,
-    "residual_decay_ms": 3.8
+    "rayleigh_alpha0": 6.5,
+    "rayleigh_beta": 2.6e-9,
+    "residual_cutoff_hz": 3200.0,
+    "residual_decay_ms": 4.2
   },
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 195.0,
-    "description": "Porous mineral masonry with dense clustered low modes and heavy viscoelastic attenuation.",
+    "description": "Porous mineral masonry with dense clustered low modes, stony crunch, and heavy viscoelastic attenuation.",
     "material": "concrete",
-    "rayleigh_alpha0": 18.0,
-    "rayleigh_beta": 1.2e-6,
-    "residual_cutoff_hz": 1800.0,
-    "residual_decay_ms": 8.5
+    "rayleigh_alpha0": 36.0,
+    "rayleigh_beta": 9e-7,
+    "residual_cutoff_hz": 1200.0,
+    "residual_decay_ms": 11.0
   },
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 780.0,
-    "description": "Sparse high-Q crystalline silicate modes with wide frequency spacing and clear ringing partials.",
+    "description": "Crystalline silicate modes with wide frequency spacing, sparkling high partials, and clean realistic ring.",
     "material": "glass",
-    "rayleigh_alpha0": 0.8,
-    "rayleigh_beta": 5e-9,
-    "residual_cutoff_hz": 4500.0,
-    "residual_decay_ms": 2.5
+    "rayleigh_alpha0": 4.8,
+    "rayleigh_beta": 1.4e-9,
+    "residual_cutoff_hz": 4200.0,
+    "residual_decay_ms": 3.0
   },
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 260.0,
-    "description": "Orthotropic hardwood resonance with warm mid-low modes and rapid high-frequency viscoelastic loss.",
+    "description": "Orthotropic hardwood resonance with dry woody knock, warm mid-low modes, and rapid high-frequency viscoelastic loss.",
     "material": "wood",
-    "rayleigh_alpha0": 12.0,
-    "rayleigh_beta": 4.5e-7,
-    "residual_cutoff_hz": 2200.0,
-    "residual_decay_ms": 6.5
+    "rayleigh_alpha0": 24.0,
+    "rayleigh_beta": 4.2e-7,
+    "residual_cutoff_hz": 1400.0,
+    "residual_decay_ms": 9.0
   },
   {
     "anchor_mode_count": 16,
     "base_freq_hz": 340.0,
-    "description": "Warm bell-like copper-zinc alloy with quasi-harmonic lower partials and long golden sustain.",
+    "description": "Warm bell-like copper-zinc alloy with quasi-harmonic lower partials and rich golden sustain.",
     "material": "brass",
-    "rayleigh_alpha0": 0.5,
-    "rayleigh_beta": 9.5e-9,
-    "residual_cutoff_hz": 2800.0,
-    "residual_decay_ms": 4.0
+    "rayleigh_alpha0": 2.8,
+    "rayleigh_beta": 2.2e-9,
+    "residual_cutoff_hz": 2600.0,
+    "residual_decay_ms": 4.5
   }
 ]

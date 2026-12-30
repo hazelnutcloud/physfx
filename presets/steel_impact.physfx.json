@@ -3,7 +3,7 @@
   "meta": {
     "name": "steel_impact",
     "category": "impact.metal",
-    "description": "Hertzian ContactExciter striking a 48-mode Rayleigh-damped steel ModalBank through GameFeelMaster with main and dry stems"
+    "description": "Heavy steel-on-steel impact (hammer or sword striking a resonant steel bar/plate) with Hertzian contact clack, 48-mode Rayleigh-damped steel ModalBank, tight room reflections, and GameFeelMaster"
   },
   "render": {
     "sample_rate": 48000,
@@ -24,20 +24,20 @@
   },
   "macros": {
     "impact_velocity_mps": {
-      "default": 6.5,
+      "default": 7.5,
       "min": 0.5,
       "max": 30.0,
       "unit": "m/s",
-      "description": "Striker collision velocity driving Hertzian peak contact force"
+      "description": "Steel-on-steel collision velocity driving Hertzian peak contact force"
     },
     "object_size": {
-      "default": 0.75,
+      "default": 0.62,
       "min": 0.15,
       "max": 4.0,
       "description": "Characteristic steel object size multiplier (inverse pitch scale)"
     },
     "damping": {
-      "default": 9.5,
+      "default": 1.85,
       "min": 0.2,
       "max": 25.0,
       "description": "Rayleigh frequency-dependent modal damping scale"
@@ -79,8 +79,8 @@
       },
       "params": {
         "impact_velocity_mps": "macros.impact_velocity_mps",
-        "contact_hardness": 0.88,
-        "roughness": 0.2
+        "contact_hardness": 0.96,
+        "roughness": 0.28
       }
     },
     "steel_body": {
@@ -92,9 +92,26 @@
       "params": {
         "size_scale": "macros.object_size",
         "damping_scale": "macros.damping",
-        "inharmonicity": 0.08,
+        "inharmonicity": 0.14,
         "strike_position": "macros.strike_pos",
-        "residual_mix": 0.25
+        "residual_mix": 0.36
+      }
+    },
+    "room": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "IndoorShoebox",
+        "room_dimensions_m": [
+          7.5,
+          5.8,
+          3.4
+        ]
+      },
+      "params": {
+        "wall_absorption": 0.35,
+        "rt60_s": 0.38,
+        "early_mix": 0.45,
+        "wet_mix": 0.2
       }
     },
     "master": {
@@ -104,13 +121,13 @@
         "lookahead_ms": 2.0
       },
       "params": {
-        "mic_sensitivity_spl_db": 122.0,
-        "mic_overload": 0.15,
-        "transient_attack": 0.25,
-        "sub_punch_db": 2.0,
-        "sub_start_hz": 110.0,
-        "sub_end_hz": 55.0,
-        "sub_decay_ms": 45.0,
+        "mic_sensitivity_spl_db": 124.0,
+        "mic_overload": 0.18,
+        "transient_attack": 0.32,
+        "sub_punch_db": 1.8,
+        "sub_start_hz": 125.0,
+        "sub_end_hz": 62.0,
+        "sub_decay_ms": 40.0,
         "true_peak_dbtp": -1.0
       }
     }
@@ -123,6 +140,11 @@
     },
     {
       "from": "steel_body.out",
+      "to": "room.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "room.out",
       "to": "master.in",
       "gain_db": 0.0
     }

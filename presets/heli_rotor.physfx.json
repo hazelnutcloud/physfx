@@ -96,9 +96,9 @@
         "terrain_preset": "open_valley"
       },
       "params": {
-        "wall_absorption": 0.35,
-        "rt60_s": 0.85,
-        "early_mix": 0.3,
+        "wall_absorption": 0.34,
+        "rt60_s": 0.95,
+        "early_mix": 0.34,
         "wet_mix": 1.0
       }
     },
@@ -126,12 +126,12 @@
     {
       "from": "tail_rotor.out",
       "to": "pan.in",
-      "gain_db": -7.5
+      "gain_db": -9.5
     },
     {
       "from": "pan.out",
       "to": "outdoor_space.in",
-      "gain_db": -10.0
+      "gain_db": -8.5
     },
     {
       "from": "pan.out",
@@ -141,7 +141,7 @@
     {
       "from": "outdoor_space.out",
       "to": "master.in",
-      "gain_db": -11.0
+      "gain_db": -10.0
     }
   ],
   "outputs": {

@@ -357,9 +357,9 @@ impl BubbleVoice {
         };
 
         let mut sig = sin(self.phase_rad);
-        // Subtle scale-invariant cavity pinch-off micro-transient (band-limited below 0.44 * sr).
-        if self.cavity_env > 1.0e-5 && 1.5 * f_inst < sr * 0.44 {
-            sig += 0.12 * self.cavity_env * sin(1.5 * self.phase_rad);
+        // Subtle scale-invariant meniscus pinch-off 2nd-harmonic micro-transient (band-limited).
+        if self.cavity_env > 1.0e-5 && 2.0 * f_inst < sr * 0.44 {
+            sig += 0.07 * self.cavity_env * sin(2.0 * self.phase_rad);
         }
 
         let fade = nyquist_fade(f_inst, sr);
@@ -406,6 +406,8 @@ pub struct MinnaertBubbleStream {
     flow_hi_gain: f64,
     eddy_state: f64,
     eddy_coeff: f64,
+    gurgle_state: f64,
+    gurgle_coeff: f64,
 }
 
 impl MinnaertBubbleStream {
@@ -442,6 +444,8 @@ impl MinnaertBubbleStream {
             flow_hi_gain: 0.0,
             eddy_state: 0.0,
             eddy_coeff: 0.999,
+            gurgle_state: 0.0,
+            gurgle_coeff: 0.9995,
         })
     }
 
@@ -476,24 +480,25 @@ impl MinnaertBubbleStream {
         let r_mid = sqrt(r_lo * r_hi);
         let scale = clamp(1.9 / r_mid, 0.25, 3.0);
 
-        let f_low = clamp(320.0 * sqrt(scale), 110.0, nyq_safe * 0.45);
-        let f_mid = clamp(1_350.0 * sqrt(scale), 450.0, nyq_safe * 0.75);
-        let f_hi = clamp(4_400.0 * sqrt(scale), 1_400.0, nyq_safe * 0.92);
+        let f_low = clamp(260.0 * sqrt(scale), 95.0, nyq_safe * 0.42);
+        let f_mid = clamp(980.0 * sqrt(scale), 360.0, nyq_safe * 0.70);
+        let f_hi = clamp(2_950.0 * sqrt(scale), 1_050.0, nyq_safe * 0.88);
 
         self.flow_low_lp
             .set_params(SvfMode::LowPass, f_low, 0.707, 0.0, self.sample_rate);
         self.flow_mid_bp
-            .set_params(SvfMode::BandPass, f_mid, 0.85, 0.0, self.sample_rate);
+            .set_params(SvfMode::BandPass, f_mid, 0.80, 0.0, self.sample_rate);
         self.flow_hi_bp
-            .set_params(SvfMode::BandPass, f_hi, 0.95, 0.0, self.sample_rate);
+            .set_params(SvfMode::BandPass, f_hi, 0.85, 0.0, self.sample_rate);
 
         let bw_low = sqrt(clamp(f_low / sr, 1.0e-4, 0.5));
-        let bw_mid = sqrt(clamp(f_mid * 0.85 / sr, 1.0e-4, 10.0));
-        let bw_hi = sqrt(clamp(f_hi * 0.95 / sr, 1.0e-4, 10.0));
+        let bw_mid = sqrt(clamp(f_mid * 0.80 / sr, 1.0e-4, 10.0));
+        let bw_hi = sqrt(clamp(f_hi * 0.85 / sr, 1.0e-4, 10.0));
 
-        self.flow_low_gain = 0.26 / bw_low.max(1.0e-3);
-        self.flow_mid_gain = 0.28 / bw_mid.max(1.0e-3);
-        self.flow_hi_gain = 0.16 / bw_hi.max(1.0e-3);
+        // Warm natural liquid rush tilt: rich low-mid splash body, tamed high-frequency fizz.
+        self.flow_low_gain = 0.36 / bw_low.max(1.0e-3);
+        self.flow_mid_gain = 0.30 / bw_mid.max(1.0e-3);
+        self.flow_hi_gain = 0.095 / bw_hi.max(1.0e-3);
     }
 
     #[inline]
@@ -567,11 +572,13 @@ impl MinnaertBubbleStream {
             }
         }
 
-        // Bubble acoustic pressure scales cleanly with radius (pure power law preserves 1/R centroid law).
-        let amplitude = 0.35 * (r_mm / 1.5) * amp_jitter;
-        let attack_s = clamp(0.65 / f0, 2.5 * dt, 0.008);
+        // Bubble acoustic pressure scales cleanly as a physical power law R^1.45: gives larger
+        // warmer glugging bubbles natural acoustic weight over tiny high-pitched plinks while
+        // preserving the exact scale-invariant 1/R Minnaert centroid law!
+        let amplitude = 0.30 * pow(r_mm / 1.8, 1.45) * amp_jitter;
+        let attack_s = clamp(0.75 / f0, 2.5 * dt, 0.009);
         let attack_samples = (attack_s * sr).max(2.0) as u64;
-        let cavity_tau = clamp(0.45 / f0, 2.0 * dt, 0.006);
+        let cavity_tau = clamp(0.35 / f0, 2.0 * dt, 0.005);
 
         self.voices[slot] = BubbleVoice {
             active: true,
@@ -622,8 +629,9 @@ impl DspNode for MinnaertBubbleStream {
         self.pressure_sm =
             OnePoleSmoother::new(self.params.pressure_scale_pa, 5.0, ctx.sample_rate);
 
-        // Slow 3.5 Hz liquid surge / eddy modulation filter for turbulent flow bed.
-        self.eddy_coeff = exp(-TAU * 3.5 * ctx.sample_rate.inv_f64());
+        // Multi-timescale liquid surge (~4.5 Hz eddy) & slower sloshing/gurgle (~1.8 Hz) filters.
+        self.eddy_coeff = exp(-TAU * 4.5 * ctx.sample_rate.inv_f64());
+        self.gurgle_coeff = exp(-TAU * 1.8 * ctx.sample_rate.inv_f64());
 
         self.reset();
         Ok(())
@@ -647,6 +655,7 @@ impl DspNode for MinnaertBubbleStream {
         self.flow_mid_bp.reset();
         self.flow_hi_bp.reset();
         self.eddy_state = 0.0;
+        self.gurgle_state = 0.0;
         self.update_flow_filters(self.params.radius_min_mm, self.params.radius_max_mm);
     }
 
@@ -678,6 +687,8 @@ impl DspNode for MinnaertBubbleStream {
         let dt = self.sample_rate.inv_f64();
         let eddy_c = self.eddy_coeff;
         let one_minus_eddy = 1.0 - eddy_c;
+        let gurgle_c = self.gurgle_coeff;
+        let one_minus_gurgle = 1.0 - gurgle_c;
 
         for (sample_idx, out_sample) in out[..frames].iter_mut().enumerate() {
             let rate_hz = self.rate_sm.next_sample();
@@ -693,9 +704,17 @@ impl DspNode for MinnaertBubbleStream {
                 self.update_flow_filters(r_min, r_max);
             }
 
+            // Organic liquid sloshing/gurgling surge modulation (clusters bubble bursts naturally
+            // without changing radius distribution or 1/R spectral centroid scaling).
+            let n_gurgle = self.rng.next_bipolar_f64();
+            self.gurgle_state = flush_denormal_f64(
+                gurgle_c * self.gurgle_state + one_minus_gurgle * n_gurgle * 5.0,
+            );
+            let burst_mod = clamp(1.0 + 0.28 * self.gurgle_state, 0.55, 1.55);
+
             // 1. Inhomogeneous Poisson bubble arrival stream (zero allocations).
             if rate_hz > 0.0 {
-                self.hazard_remaining -= rate_hz * dt;
+                self.hazard_remaining -= rate_hz * burst_mod * dt;
                 let mut spawns = 0usize;
                 while self.hazard_remaining <= 0.0 && spawns < MAX_SPAWNS_PER_SAMPLE {
                     self.spawn_bubble(r_min, r_max, radius_exp, chirp_rate, depth_m);
@@ -719,8 +738,9 @@ impl DspNode for MinnaertBubbleStream {
             let flow_bed = if flow_turb > 1.0e-9 {
                 let n_eddy = self.rng.next_bipolar_f64();
                 self.eddy_state =
-                    flush_denormal_f64(eddy_c * self.eddy_state + one_minus_eddy * n_eddy * 3.5);
-                let eddy_mod = clamp(1.0 + 0.35 * self.eddy_state, 0.45, 1.75);
+                    flush_denormal_f64(eddy_c * self.eddy_state + one_minus_eddy * n_eddy * 3.8);
+                let eddy_mod =
+                    clamp(1.0 + 0.30 * self.eddy_state + 0.24 * self.gurgle_state, 0.40, 1.85);
 
                 let n_lo = self.rng.next_bipolar_f64();
                 let n_mid = self.rng.next_bipolar_f64();

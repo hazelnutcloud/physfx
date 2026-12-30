@@ -318,8 +318,9 @@ fn canonical_section_5_1_rifle_gunshot_patch_nwave_lead_delay_stereo_and_variati
     let mut graph_a = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
     let mut graph_b = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
-    // Exact PDC latency: GameFeelMaster(4x oversampling = 23, lookahead 2.0 ms @ 48 kHz = 96) => 119.
-    const EXPECTED_PDC: usize = 23 + 96;
+    // Exact PDC latency: GameFeelMaster(4x oversampling = 55, lookahead 2.0 ms @ 48 kHz = 96) => 151.
+    const EXPECTED_PDC: usize =
+        physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples() + 96;
     assert_eq!(graph_a.total_pdc_latency_samples(), EXPECTED_PDC);
     assert_eq!(graph_a.output_names(), vec!["dry", "main", "mech", "tail"]);
 
@@ -1213,8 +1214,9 @@ fn all_8_phase2_nodes_render_finite_non_silent_deterministic_audio() {
         0,
     )
     .unwrap();
-    assert_eq!(gf_int.total_pdc_latency_samples(), 23);
-    assert_eq!(gf_str.total_pdc_latency_samples(), 23);
+    let os4 = physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples();
+    assert_eq!(gf_int.total_pdc_latency_samples(), os4);
+    assert_eq!(gf_str.total_pdc_latency_samples(), os4);
     let pf_int = render_mono(&mut gf_int, 4800, 64);
     let pf_str = render_mono(&mut gf_str, 4800, 64);
     assert!(pf_int.iter().all(|s| s.is_finite()));
@@ -1290,7 +1292,7 @@ fn all_8_phase2_nodes_render_finite_non_silent_deterministic_audio() {
             0,
         )
         .unwrap();
-        assert_eq!(ga.total_pdc_latency_samples(), 23);
+        assert_eq!(ga.total_pdc_latency_samples(), os4);
         let pa = render_mono(&mut ga, 4800, 64);
         assert!(pa.iter().all(|s| s.is_finite()));
         assert!(peak_abs_f32(&pa) > 1.0, "ElectricArc {mode} silent");

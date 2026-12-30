@@ -589,6 +589,7 @@ impl NodeFactory for FriedlanderBlastFactory {
             rise_time_us: resolve_param_value(node_type, resolved_params, &metas[5])?,
             azimuth_deg: resolve_param_value(node_type, resolved_params, &metas[6])?,
             weak_shock_broadening: resolve_param_value(node_type, resolved_params, &metas[7])?,
+            gas_turbulence: resolve_param_value(node_type, resolved_params, &metas[8])?,
         };
         let node = FriedlanderBlast::new(cfg, params)
             .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
@@ -1907,6 +1908,7 @@ impl NodeFactory for BallisticNWaveFactory {
             miss_distance_m: resolve_param_value(node_type, resolved_params, &metas[1])?,
             downrange_distance_m: resolve_param_value(node_type, resolved_params, &metas[2])?,
             ambient_temp_c: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            wake_mix: resolve_param_value(node_type, resolved_params, &metas[4])?,
         };
         let node =
             BallisticNWave::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;

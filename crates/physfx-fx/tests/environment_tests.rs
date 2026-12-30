@@ -1713,3 +1713,50 @@ fn serde_contracts_phase2_configs_and_params() {
     assert_eq!(sp_par.azimuth_deg, -30.0);
     assert_eq!(sp_par.width, 1.5);
 }
+
+#[test]
+fn outdoor_terrain_diffuse_tail_has_no_slap_comb_spike() {
+    // Regression guard for Stage 2 allpass-diffused AcousticSpace:
+    // OutdoorTerrain impulse response must smear early slap reflections into a smooth diffuse
+    // wash rather than isolated delta clicks (crest factor of early wet tail stays bounded).
+    let sr = SampleRate::HZ_48000;
+    let mut space = AcousticSpace::new(
+        AcousticSpaceConfig {
+            space_mode: SpaceMode::OutdoorTerrain,
+            terrain_preset: TerrainPreset::OpenValley,
+            ..AcousticSpaceConfig::default()
+        },
+        AcousticSpaceParams {
+            rt60_s: 1.5,
+            early_mix: 0.45,
+            wet_mix: 1.0,
+            ..AcousticSpaceParams::default()
+        },
+    )
+    .unwrap();
+    space.prepare(&prep(sr, "outdoor_diff", 99, 0)).unwrap();
+
+    let n = 48_000usize; // 1.0 s
+    let mut imp = vec![0.0f32; n];
+    imp[0] = 10.0;
+    let (out_l, out_r) = render_stereo(&mut space, sr, &imp, &imp);
+
+    // Measure diffuse tail density over 30..250 ms (samples 1440..12000):
+    // Isolated discrete slap spikes have crest > 20; diffused allpass reflections stay well below 14.
+    let seg = &out_l[1440..12_000];
+    let peak = seg.iter().fold(0.0f64, |m, &x| m.max((x as f64).abs()));
+    let rms = (seg.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>() / (seg.len() as f64)).sqrt();
+    assert!(rms > 1.0e-4, "expected audible outdoor early/late reflection tail");
+    let crest = peak / rms;
+    assert!(
+        crest < 14.0,
+        "OutdoorTerrain early reflection tail is too spiky/slappy (crest={crest:.2}, expected < 14.0)"
+    );
+    // Stereo channels must be genuinely decorrelated.
+    let diff_e: f64 = out_l[1440..12_000]
+        .iter()
+        .zip(&out_r[1440..12_000])
+        .map(|(&l, &r)| ((l - r) as f64).powi(2))
+        .sum();
+    assert!(diff_e > rms * rms * 100.0, "expected stereo decorrelation in outdoor space");
+}

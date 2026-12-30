@@ -290,7 +290,10 @@ fn oscillator_polyblep_anti_aliasing_fm_and_determinism() {
         )
         .unwrap();
         osc_4x.prepare(&prep(sr, "osc4", 1, 0)).unwrap();
-        assert_eq!(osc_4x.latency_samples(), 23);
+        assert_eq!(
+            osc_4x.latency_samples(),
+            OversampleFactor::X4.round_trip_latency_samples()
+        );
         let sig = render_mono(&mut osc_4x, sr, None, n + 128);
         let alias_passband_db = measure_alias_ratio_db(&sig[128..128 + n], sr, f0, 14_400.0);
         assert!(

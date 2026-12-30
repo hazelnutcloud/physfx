@@ -30,19 +30,19 @@
       "description": "Steady-state crankshaft speed driving 4-stroke cycle period (120 / RPM s) for cycle-locked loops and RTPC sweeps"
     },
     "throttle": {
-      "default": 0.45,
+      "default": 0.48,
       "min": 0.0,
       "max": 1.0,
       "description": "Throttle plate opening scaling combustion blowdown pressure and intake induction growl"
     },
     "load": {
-      "default": 0.4,
+      "default": 0.45,
       "min": 0.0,
       "max": 1.0,
       "description": "Engine mechanical torque load deepening exhaust blowdown impulse strength and harmonic bite"
     },
     "muffler_damping": {
-      "default": 0.42,
+      "default": 0.34,
       "min": 0.05,
       "max": 1.0,
       "description": "Acoustic damping across the dual cascaded Helmholtz muffler chambers"
@@ -76,8 +76,8 @@
           0.60
         ],
         "muffler_volumes_l": [
-          6.5,
-          11.0
+          5.5,
+          9.5
         ],
         "oversample_factor": 4
       },
@@ -85,10 +85,10 @@
         "rpm": "macros.rpm",
         "throttle": "macros.throttle",
         "load": "macros.load",
-        "exhaust_temp_k": "700.0 + 0.045 * macros.rpm + 150.0 * macros.load",
+        "exhaust_temp_k": "720.0 + 0.045 * macros.rpm + 150.0 * macros.load",
         "muffler_damping": "macros.muffler_damping",
-        "intake_mix": 0.3,
-        "mech_mix": 0.2,
+        "intake_mix": 0.32,
+        "mech_mix": 0.14,
         "overrun_pops": 0.0
       }
     },
@@ -122,8 +122,8 @@
         "lookahead_ms": 2.0
       },
       "params": {
-        "mic_sensitivity_spl_db": 108.0,
-        "mic_overload": 0.15,
+        "mic_sensitivity_spl_db": 112.0,
+        "mic_overload": 0.18,
         "transient_attack": 0.05,
         "sub_punch_db": 0.0,
         "true_peak_dbtp": -1.0
@@ -139,7 +139,7 @@
     {
       "from": "pan.out",
       "to": "outdoor_space.in",
-      "gain_db": -10.0
+      "gain_db": -9.0
     },
     {
       "from": "pan.out",
@@ -149,7 +149,7 @@
     {
       "from": "outdoor_space.out",
       "to": "master.in",
-      "gain_db": -11.0
+      "gain_db": -10.5
     }
   ],
   "outputs": {

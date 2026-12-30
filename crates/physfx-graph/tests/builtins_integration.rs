@@ -209,10 +209,11 @@ fn gunshot_blast_modal_master_pdc_determinism_macros_and_automation() {
     let mut graph_b = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
     // Exact PDC latency accounting:
-    // GameFeelMaster(4x oversampling = 23 samples, 2.0 ms @ 48 kHz = 96 samples) => 119 samples.
+    // GameFeelMaster(4x oversampling = 55 samples, 2.0 ms @ 48 kHz = 96 samples) => 151 samples.
     // FriedlanderBlast, ContactExciter, ModalBank all have 0 latency; output stems `dry_blast` and
-    // `mech` receive automatic 119-sample output PDC delay to align with `master.out`.
-    const EXPECTED_PDC: usize = 23 + 96;
+    // `mech` receive automatic 151-sample output PDC delay to align with `master.out`.
+    const EXPECTED_PDC: usize =
+        physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples() + 96;
     assert_eq!(graph_a.total_pdc_latency_samples(), EXPECTED_PDC);
     assert_eq!(graph_a.node_pdc_out_latency("muzzle_blast"), Some(0));
     assert_eq!(graph_a.node_pdc_out_latency("bolt_exciter"), Some(0));
@@ -611,20 +612,23 @@ fn oscillator_waveshaper_game_feel_master_4x_pdc_alignment_and_oversample_aliase
       }
     }"#;
 
-    // Exact 4x polyphase FIR latencies:
-    // osc (4x) = 23, shaper (4x) = 23 => shaper out = 46.
-    // osc_dry (1x) = 0 => master in aligns to max(46, 0) = 46 (46-sample PDC delay inserted on osc_dry->master).
-    // master (4x oversample = 23 + 2ms lookahead @ 48kHz = 96 = 119) => total = 46 + 119 = 165 samples!
+    // Exact 4x steep polyphase FIR latencies:
+    // osc (4x) = 55, shaper (4x) = 55 => shaper out = 110.
+    // osc_dry (1x) = 0 => master in aligns to max(110, 0) = 110 (110-sample PDC delay inserted on osc_dry->master).
+    // master (4x oversample = 55 + 2ms lookahead @ 48kHz = 96 = 151) => total = 110 + 151 = 261 samples!
+    let os4 = physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples();
+    let master_lat = os4 + 96;
+    let total_lat = 2 * os4 + master_lat;
     let patch_int = parse_patch_json(json_int).unwrap();
     let mut g_int = CompiledGraph::compile(&patch_int, &reg, &BTreeMap::new(), 0).unwrap();
 
-    assert_eq!(g_int.node_pdc_out_latency("osc"), Some(23));
-    assert_eq!(g_int.node_pdc_in_latency("shaper"), Some(23));
-    assert_eq!(g_int.node_pdc_out_latency("shaper"), Some(46));
+    assert_eq!(g_int.node_pdc_out_latency("osc"), Some(os4));
+    assert_eq!(g_int.node_pdc_in_latency("shaper"), Some(os4));
+    assert_eq!(g_int.node_pdc_out_latency("shaper"), Some(2 * os4));
     assert_eq!(g_int.node_pdc_out_latency("osc_dry"), Some(0));
-    assert_eq!(g_int.node_pdc_in_latency("master"), Some(46));
-    assert_eq!(g_int.node_pdc_out_latency("master"), Some(165));
-    assert_eq!(g_int.total_pdc_latency_samples(), 165);
+    assert_eq!(g_int.node_pdc_in_latency("master"), Some(2 * os4));
+    assert_eq!(g_int.node_pdc_out_latency("master"), Some(total_lat));
+    assert_eq!(g_int.total_pdc_latency_samples(), total_lat);
 
     let (l_int, r_int) = render_stereo(&mut g_int, 2048, 64);
     assert!(l_int.iter().all(|s| s.is_finite()));
@@ -637,7 +641,7 @@ fn oscillator_waveshaper_game_feel_master_4x_pdc_alignment_and_oversample_aliase
         .replace("\"oversample_factor\": 1", "\"oversample_factor\": \"X1\"");
     let patch_str = parse_patch_json(&json_str).unwrap();
     let mut g_str = CompiledGraph::compile(&patch_str, &reg, &BTreeMap::new(), 0).unwrap();
-    assert_eq!(g_str.total_pdc_latency_samples(), 165);
+    assert_eq!(g_str.total_pdc_latency_samples(), total_lat);
     let (l_str, r_str) = render_stereo(&mut g_str, 2048, 64);
     assert_eq!(l_int, l_str);
     assert_eq!(r_int, r_str);

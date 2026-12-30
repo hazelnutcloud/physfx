@@ -3,7 +3,7 @@
   "meta": {
     "name": "assault_rifle_556_downrange",
     "category": "weapon.gunshot",
-    "description": "Supersonic 5.56mm rifle shot with Mach-cone crack arrival lead, distance-attenuated bolt action, and outdoor terrain tail"
+    "description": "Supersonic 5.56mm rifle shot downrange with Mach-cone ballistic whip-crack arrival lead, propellant gas blast, crisp damped steel bolt action, and outdoor valley reflections"
   },
   "render": {
     "sample_rate": 48000,
@@ -48,7 +48,7 @@
       "default": 0.65,
       "min": 0.0,
       "max": 1.0,
-      "description": "Game-feel pitch-swept sub-harmonic punch blend"
+      "description": "Game-feel acoustic chest-thump punch blend"
     }
   },
   "variations": {
@@ -103,11 +103,12 @@
         "mode": "Parametric"
       },
       "params": {
-        "peak_pressure_kpa": 45.0,
-        "positive_phase_ms": "0.85 + 0.6 * macros.barrel_length_m",
-        "decay_alpha": 1.8,
-        "rise_time_us": 45.0,
-        "azimuth_deg": 15.0
+        "peak_pressure_kpa": 52.0,
+        "positive_phase_ms": "0.90 + 0.65 * macros.barrel_length_m",
+        "decay_alpha": 1.7,
+        "rise_time_us": 40.0,
+        "azimuth_deg": 15.0,
+        "gas_turbulence": 0.78
       }
     },
     "blast_air": {
@@ -135,7 +136,8 @@
         "mach_number": 2.7,
         "miss_distance_m": "macros.miss_distance_m",
         "downrange_distance_m": "macros.listener_distance_m",
-        "ambient_temp_c": 20.0
+        "ambient_temp_c": 20.0,
+        "wake_mix": 0.62
       }
     },
     "bolt_exciter": {
@@ -144,8 +146,8 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "contact_hardness": 0.94,
-        "impact_velocity_mps": 4.8
+        "contact_hardness": 0.95,
+        "impact_velocity_mps": 5.0
       }
     },
     "bolt_body": {
@@ -156,10 +158,10 @@
       },
       "params": {
         "size_scale": 0.22,
-        "damping_scale": 30.0,
-        "inharmonicity": 0.12,
+        "damping_scale": 5.5,
+        "inharmonicity": 0.14,
         "strike_position": 0.35,
-        "residual_mix": 0.45
+        "residual_mix": 0.5
       }
     },
     "bolt_air": {
@@ -192,8 +194,9 @@
         "terrain_preset": "open_valley"
       },
       "params": {
-        "rt60_s": 1.15,
-        "early_mix": 0.4,
+        "wall_absorption": 0.32,
+        "rt60_s": 1.35,
+        "early_mix": 0.48,
         "wet_mix": 1.0
       }
     },
@@ -204,13 +207,13 @@
         "lookahead_ms": 2.0
       },
       "params": {
-        "mic_sensitivity_spl_db": 138.0,
-        "mic_overload": 0.45,
+        "mic_sensitivity_spl_db": 128.0,
+        "mic_overload": 0.52,
         "transient_attack": 0.35,
-        "sub_punch_db": "6.0 * macros.cinematic_punch",
-        "sub_start_hz": 92.0,
+        "sub_punch_db": "4.8 * macros.cinematic_punch",
+        "sub_start_hz": 90.0,
         "sub_end_hz": 42.0,
-        "sub_decay_ms": 75.0,
+        "sub_decay_ms": 62.0,
         "true_peak_dbtp": -1.0
       }
     }
@@ -239,7 +242,7 @@
     {
       "from": "nwave.out",
       "to": "dry_pan.in",
-      "gain_db": 0.0
+      "gain_db": -2.0
     },
     {
       "from": "bolt_air.out",
@@ -249,7 +252,12 @@
     {
       "from": "blast_air.out",
       "to": "outdoor_tail.in",
-      "gain_db": -6.0
+      "gain_db": -4.0
+    },
+    {
+      "from": "nwave.out",
+      "to": "outdoor_tail.in",
+      "gain_db": -9.0
     },
     {
       "from": "dry_pan.out",
@@ -259,7 +267,7 @@
     {
       "from": "outdoor_tail.out",
       "to": "master.in",
-      "gain_db": -8.0
+      "gain_db": -6.0
     }
   ],
   "outputs": {

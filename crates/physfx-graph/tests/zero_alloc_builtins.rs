@@ -442,13 +442,15 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let mut graph = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
     // Exact multi-branch PDC latency accounting:
-    // - friction (23) / arc (23) / engine (X4 = 23) -> air (in=23, out=23)
-    // - osc (15) -> filter (in=15, out=15) -> shaper (+23 = 38)
-    // - panner (in=max(23, 0, 38)=38, out=38) -> spaces (38) -> master (+119 = 157)
-    assert_eq!(graph.node_pdc_out_latency("engine"), Some(23));
-    assert_eq!(graph.node_pdc_in_latency("air"), Some(23));
-    assert_eq!(graph.node_pdc_in_latency("panner"), Some(38));
-    assert_eq!(graph.total_pdc_latency_samples(), 15 + 23 + 23 + 96);
+    // - friction (os4) / arc (os4) / engine (X4 = os4) -> air (in=os4, out=os4)
+    // - osc (os2) -> filter (in=os2, out=os2) -> shaper (+os4 = os2+os4)
+    // - panner (in=max(os4, 0, os2+os4)=os2+os4, out=os2+os4) -> spaces -> master (+os4+96)
+    let os2 = physfx_core::oversample::OversampleFactor::X2.round_trip_latency_samples();
+    let os4 = physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples();
+    assert_eq!(graph.node_pdc_out_latency("engine"), Some(os4));
+    assert_eq!(graph.node_pdc_in_latency("air"), Some(os4));
+    assert_eq!(graph.node_pdc_in_latency("panner"), Some(os2 + os4));
+    assert_eq!(graph.total_pdc_latency_samples(), os2 + os4 + os4 + 96);
     assert!(graph.physical_arrival_delay_s().is_some());
 
     // Multi-PeriodicSource selection: rotor (320 RPM -> 0.1875 s) > engine (3600 RPM 4-stroke -> 0.0333 s) > turbine (4800 RPM -> 0.0125 s).

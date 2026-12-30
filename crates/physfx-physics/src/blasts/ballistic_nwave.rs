@@ -19,14 +19,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use physfx_core::dsp::validate_block_finite;
+use physfx_core::dsp::{SvfMode, ZdfSvf, validate_block_finite};
 use physfx_core::math::{
     DENORMAL_THRESHOLD_F64, STD_PRESSURE_KPA, clamp, exp, fabs, flush_denormal_f64, ln, pow,
     speed_of_sound_mps, sqrt, tanh,
 };
 use physfx_core::prelude::{
-    AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, PortDirection, PortSpec,
-    PortType, PrepareContext, ProcessContext, SampleRate, SignalDomain,
+    AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, NodeRng, PortDirection,
+    PortSpec, PortType, PrepareContext, ProcessContext, SampleRate, SignalDomain,
 };
 
 use crate::ParamMeta;
@@ -106,6 +106,9 @@ pub struct BallisticNWaveParams {
     pub downrange_distance_m: f64,
     /// Ambient air temperature in Celsius (`-60.0..=60.0`, default `20.0`).
     pub ambient_temp_c: f64,
+    /// Trailing supersonic aerodynamic wake / air-whip intensity (`0.0` = pure zero-DC N-wave,
+    /// `0.40` = realistic supersonic crack-whip tail).
+    pub wake_mix: f64,
 }
 
 impl Default for BallisticNWaveParams {
@@ -115,6 +118,7 @@ impl Default for BallisticNWaveParams {
             miss_distance_m: 4.0,
             downrange_distance_m: 25.0,
             ambient_temp_c: 20.0,
+            wake_mix: 0.40,
         }
     }
 }
@@ -125,12 +129,13 @@ impl BallisticNWaveParams {
         BALLISTIC_NWAVE_PARAMS[1].validate(self.miss_distance_m)?;
         BALLISTIC_NWAVE_PARAMS[2].validate(self.downrange_distance_m)?;
         BALLISTIC_NWAVE_PARAMS[3].validate(self.ambient_temp_c)?;
+        BALLISTIC_NWAVE_PARAMS[4].validate(self.wake_mix)?;
         Ok(())
     }
 }
 
 /// Physical parameter metadata table for [`BallisticNWave`].
-pub static BALLISTIC_NWAVE_PARAMS: [ParamMeta; 4] = [
+pub static BALLISTIC_NWAVE_PARAMS: [ParamMeta; 5] = [
     ParamMeta {
         id: 0,
         name: "mach_number",
@@ -166,6 +171,15 @@ pub static BALLISTIC_NWAVE_PARAMS: [ParamMeta; 4] = [
         max: 60.0,
         unit: "degC",
         description: "Ambient air temperature determining speed of sound c(T).",
+    },
+    ParamMeta {
+        id: 4,
+        name: "wake_mix",
+        default: 0.40,
+        min: 0.0,
+        max: 1.5,
+        unit: "ratio",
+        description: "Trailing supersonic turbulent wake / air-whip level following the N-wave shock (0.0 = pure zero-DC N-wave).",
     },
 ];
 
@@ -322,14 +336,28 @@ fn burgers_nwave_unit(local_t: f64, duration_s: f64, tau_s: f64) -> f64 {
     sig_a + sig_b - (tau_s / duration_s) * sp_diff
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct NWaveVoice {
     active: bool,
     sample_age: u64,
     arrival_time_s: f64,
     amp_pa: f64,
+    peak_pa: f64,
     duration_s: f64,
     tau_s: f64,
+    wake_mix: f64,
+    wake_tau_s: f64,
+    wake_f_start: f64,
+    wake_f_end: f64,
+    wake_svf: ZdfSvf,
+    wake_body_svf: ZdfSvf,
+    wake_update_ctr: u32,
+}
+
+impl Default for NWaveVoice {
+    fn default() -> Self {
+        Self::inactive()
+    }
 }
 
 impl NWaveVoice {
@@ -339,13 +367,21 @@ impl NWaveVoice {
             sample_age: 0,
             arrival_time_s: 0.0,
             amp_pa: 0.0,
+            peak_pa: 0.0,
             duration_s: 2.0e-4,
             tau_s: 3.0e-5,
+            wake_mix: 0.0,
+            wake_tau_s: 0.025,
+            wake_f_start: 4800.0,
+            wake_f_end: 1100.0,
+            wake_svf: ZdfSvf::new(),
+            wake_body_svf: ZdfSvf::new(),
+            wake_update_ctr: 0,
         }
     }
 
     #[inline]
-    fn next_sample(&mut self, dt: f64) -> f64 {
+    fn next_sample(&mut self, dt: f64, sample_rate: SampleRate, rng: &mut NodeRng) -> f64 {
         if !self.active {
             return 0.0;
         }
@@ -357,18 +393,54 @@ impl NWaveVoice {
         if local < -support {
             return 0.0;
         }
-        if local > self.duration_s + support {
-            self.active = false;
-            return 0.0;
+
+        let mut shock_alive = true;
+        let shock = if local > self.duration_s + support {
+            shock_alive = false;
+            0.0
+        } else {
+            let val = self.amp_pa * burgers_nwave_unit(local, self.duration_s, self.tau_s);
+            let flushed = flush_denormal_f64(val);
+            if local > self.duration_s + 4.0 * self.tau_s && fabs(val) < DENORMAL_THRESHOLD_F64 {
+                shock_alive = false;
+                0.0
+            } else {
+                flushed
+            }
+        };
+
+        let mut wake_alive = false;
+        let mut wake = 0.0;
+        let wake_t = local - (self.duration_s + 2.0 * self.tau_s);
+        if self.wake_mix > 1.0e-9 && wake_t >= 0.0 {
+            let u = wake_t / self.wake_tau_s;
+            if u < 14.0 {
+                wake_alive = true;
+                if (self.wake_update_ctr & 15) == 0 {
+                    let fc = self.wake_f_end
+                        + (self.wake_f_start - self.wake_f_end) * exp(-1.8 * u);
+                    self.wake_svf
+                        .set_params(SvfMode::BandPass, fc, 1.35, 0.0, sample_rate);
+                }
+                self.wake_update_ctr = self.wake_update_ctr.wrapping_add(1);
+
+                let onset = 1.0 - exp(-wake_t / 0.0008);
+                let env_whip = onset * exp(-u);
+                let env_body = onset * exp(-0.65 * u);
+                let n1 = rng.next_bipolar_f64();
+                let n2 = rng.next_bipolar_f64();
+                let whip = self.wake_svf.process_sample(n1) * env_whip;
+                let body = self.wake_body_svf.process_sample(n2) * env_body;
+                wake = flush_denormal_f64(
+                    self.peak_pa * self.wake_mix * (0.16 * whip + 0.11 * body),
+                );
+            }
         }
 
-        let val = self.amp_pa * burgers_nwave_unit(local, self.duration_s, self.tau_s);
-        let flushed = flush_denormal_f64(val);
-        if local > self.duration_s + 4.0 * self.tau_s && fabs(val) < DENORMAL_THRESHOLD_F64 {
+        if !shock_alive && !wake_alive {
             self.active = false;
-            return 0.0;
         }
-        flushed
+        flush_denormal_f64(shock + wake)
     }
 }
 
@@ -380,6 +452,8 @@ pub struct BallisticNWave {
     sample_rate: SampleRate,
     max_block_size: usize,
     voices: Vec<NWaveVoice>,
+    rng_seed: [u8; 32],
+    rng: NodeRng,
 }
 
 impl BallisticNWave {
@@ -396,6 +470,8 @@ impl BallisticNWave {
             sample_rate: SampleRate::HZ_48000,
             max_block_size: 0,
             voices: Vec::new(),
+            rng_seed: [0u8; 32],
+            rng: NodeRng::from_seed([0u8; 32]),
         })
     }
 
@@ -497,13 +573,37 @@ impl BallisticNWave {
             }
         }
 
+        let sr_f = sample_rate.as_f64();
+        let r_scale = pow(clamp(self.params.miss_distance_m / 4.0, 0.2, 25.0), 0.25);
+        let wake_tau_s = clamp(0.018 * r_scale, 0.010, 0.075);
+        let wake_f_start = clamp(5200.0 / r_scale, 1800.0, (sr_f * 0.24).min(6800.0));
+        let wake_f_end = clamp(1200.0 / r_scale, 400.0, wake_f_start * 0.5);
+        let mut wake_svf = ZdfSvf::new();
+        wake_svf.set_params(SvfMode::BandPass, wake_f_start, 1.35, 0.0, sample_rate);
+        let mut wake_body_svf = ZdfSvf::new();
+        wake_body_svf.set_params(
+            SvfMode::BandPass,
+            clamp(900.0 / r_scale, 280.0, 1800.0),
+            0.85,
+            0.0,
+            sample_rate,
+        );
+
         self.voices[slot] = NWaveVoice {
             active: true,
             sample_age: 0,
             arrival_time_s: t_arrive,
             amp_pa,
+            peak_pa,
             duration_s,
             tau_s,
+            wake_mix: self.params.wake_mix,
+            wake_tau_s,
+            wake_f_start,
+            wake_f_end,
+            wake_svf,
+            wake_body_svf,
+            wake_update_ctr: 0,
         };
     }
 }
@@ -525,6 +625,9 @@ impl DspNode for BallisticNWave {
         self.sample_rate = ctx.sample_rate;
         self.max_block_size = ctx.max_block_size;
         self.voices = vec![NWaveVoice::inactive(); MAX_VOICES];
+        self.rng_seed =
+            NodeRng::derive_seed(ctx.global_seed, "node", &ctx.node_id, ctx.variation_index);
+        self.rng = NodeRng::from_seed(self.rng_seed);
         Ok(())
     }
 
@@ -532,6 +635,7 @@ impl DspNode for BallisticNWave {
         for v in self.voices.iter_mut() {
             *v = NWaveVoice::inactive();
         }
+        self.rng = NodeRng::from_seed(self.rng_seed);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_>) -> Result<(), DspError> {
@@ -570,7 +674,7 @@ impl DspNode for BallisticNWave {
             let mut acc = 0.0f64;
             for voice in self.voices.iter_mut() {
                 if voice.active {
-                    acc += voice.next_sample(dt);
+                    acc += voice.next_sample(dt, ctx.sample_rate, &mut self.rng);
                 }
             }
             *out_sample = flush_denormal_f64(acc) as f32;
@@ -588,6 +692,7 @@ impl DspNode for BallisticNWave {
             "miss_distance_m" => Some(1),
             "downrange_distance_m" => Some(2),
             "ambient_temp_c" => Some(3),
+            "wake_mix" => Some(4),
             _ => None,
         }
     }
@@ -602,6 +707,7 @@ impl DspNode for BallisticNWave {
             1 => self.params.miss_distance_m = valid,
             2 => self.params.downrange_distance_m = valid,
             3 => self.params.ambient_temp_c = valid,
+            4 => self.params.wake_mix = valid,
             _ => return Err(DspError::UnknownParam("unknown BallisticNWave param id")),
         }
         Ok(())

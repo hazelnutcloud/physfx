@@ -622,3 +622,64 @@ fn determinism_reset_and_extreme_parameter_stability() {
         }
     }
 }
+
+#[test]
+fn oversampled_master_suppresses_hf_aliasing_foldback_below_minus_75db() {
+    // Regression guard for Stage 2 steep 95-tap Kaiser polyphase FIR oversampler:
+    // Drive GameFeelMaster hard into mic_overload with a high-frequency tone (17,530 Hz @ 48 kHz)
+    // whose 2nd/3rd harmonics (35,060 Hz & 52,590 Hz) would fold back to 12,940 Hz & 4,590 Hz
+    // without steep >90 dB stopband decimation!
+    let sr = SampleRate::HZ_48000;
+    let ref_pa = spl_to_pa(140.0);
+    let f0 = 17_530.0;
+    let n = 16_384usize;
+
+    let in_l: Vec<f32> = (0..n)
+        .map(|i| (2.5 * ref_pa * sin(TAU * f0 * (i as f64) / sr.as_f64())) as f32)
+        .collect();
+
+    let mut master = GameFeelMaster::new(
+        GameFeelMasterConfig {
+            oversample_factor: OversampleFactor::X4,
+            lookahead_ms: 2.0,
+        },
+        GameFeelMasterParams {
+            mic_sensitivity_spl_db: 140.0,
+            mic_overload: 0.85,
+            transient_attack: 0.0,
+            sub_punch_db: 0.0,
+            true_peak_dbtp: -1.0,
+            ..GameFeelMasterParams::default()
+        },
+    )
+    .unwrap();
+    master.prepare(&prep(sr, DEFAULT_BLOCK_SIZE)).unwrap();
+    let (out_l, _) = render_stereo(&mut master, sr, &in_l, &in_l, DEFAULT_BLOCK_SIZE);
+
+    let seg = &out_l[4096..];
+    let dft_mag = |freq_hz: f64| -> f64 {
+        let m = seg.len();
+        let inv_m = 1.0 / ((m - 1) as f64);
+        let omega = TAU * freq_hz / sr.as_f64();
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (k, &x) in seg.iter().enumerate() {
+            let w = 0.5 * (1.0 - cos(TAU * (k as f64) * inv_m));
+            let s = (x as f64) * w;
+            let ph = omega * (k as f64);
+            re += s * cos(ph);
+            im -= s * sin(ph);
+        }
+        (re * re + im * im).sqrt()
+    };
+
+    let mag_fund = dft_mag(f0);
+    let mag_fold2 = dft_mag(sr.as_f64() - 2.0 * f0); // 12,940 Hz
+    let mag_fold3 = dft_mag(3.0 * f0 - sr.as_f64()); // 4,590 Hz
+    let alias_db2 = lin_to_db(mag_fold2 / mag_fund.max(1.0e-15));
+    let alias_db3 = lin_to_db(mag_fold3 / mag_fund.max(1.0e-15));
+
+    assert!(
+        alias_db2 < -75.0 && alias_db3 < -75.0,
+        "4x GameFeelMaster aliasing foldback must stay < -75 dB: fold2(12.94kHz)={alias_db2:.1} dB, fold3(4.59kHz)={alias_db3:.1} dB"
+    );
+}

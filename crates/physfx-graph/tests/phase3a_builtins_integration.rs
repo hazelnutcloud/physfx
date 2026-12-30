@@ -242,8 +242,11 @@ fn twin_rotor_helicopter_locks_max_fundamental_period_and_renders_deterministica
     let graph_rev = CompiledGraph::compile(&reversed_patch, &reg, &BTreeMap::new(), 0).unwrap();
     assert!((graph_rev.fundamental_period_s().unwrap() - expected_main_period).abs() < 1e-12);
 
-    // Exact PDC latency: GameFeelMaster(4x = 23, lookahead 2.0 ms @ 48 kHz = 96) => 119.
-    assert_eq!(graph_a.total_pdc_latency_samples(), 23 + 96);
+    // Exact PDC latency: GameFeelMaster(4x = 55, lookahead 2.0 ms @ 48 kHz = 96) => 151.
+    assert_eq!(
+        graph_a.total_pdc_latency_samples(),
+        physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples() + 96
+    );
 
     // Render 9600 frames (200 ms, > 1 full main-rotor revolution) and verify finite, non-silent,
     // ceiling-bounded, and bit-identical deterministic output.

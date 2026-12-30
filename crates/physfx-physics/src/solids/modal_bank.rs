@@ -233,12 +233,13 @@ pub struct ModalBank {
     base_fundamental_hz: f64,
     chunks: Vec<ModalChunk4>,
     coeffs_dirty: bool,
-    // Broadband contact residual state (zero-alloc after prepare).
+    // Broadband contact residual state (zero-alloc after prepare): dual-band clack + crunch.
     rng_seed: [u8; 32],
     rng: NodeRng,
     residual_env: f64,
     residual_decay_coeff: f64,
     residual_filter: ZdfSvf,
+    residual_body_filter: ZdfSvf,
     prev_in_sample: f64,
 }
 
@@ -261,6 +262,7 @@ impl ModalBank {
             residual_env: 0.0,
             residual_decay_coeff: 0.0,
             residual_filter: ZdfSvf::new(),
+            residual_body_filter: ZdfSvf::new(),
             prev_in_sample: 0.0,
         })
     }
@@ -316,12 +318,19 @@ impl ModalBank {
             preset.base_freq_hz
         };
 
-        // Update broadband contact residual filter & decay coefficient.
-        let res_cutoff = clamp(preset.residual_cutoff_hz * inv_size, 400.0, sr * 0.42);
+        // Update broadband contact residual filters (crisp HF contact transient + mid-high body grit).
+        let res_cutoff = clamp(preset.residual_cutoff_hz * inv_size, 400.0, sr * 0.36);
         self.residual_filter.set_params(
-            SvfMode::HighPass,
-            res_cutoff,
-            0.707,
+            SvfMode::BandPass,
+            clamp(res_cutoff * 1.45, 800.0, sr * 0.38),
+            0.75,
+            0.0,
+            self.sample_rate,
+        );
+        self.residual_body_filter.set_params(
+            SvfMode::BandPass,
+            clamp(res_cutoff * 0.55, 280.0, sr * 0.25),
+            0.90,
             0.0,
             self.sample_rate,
         );
@@ -366,16 +375,26 @@ impl ModalBank {
                     let f_clamped = clamp(freq_hz, 1.0, nyquist_safe);
                     let omega = TAU * f_clamped;
 
-                    // Frequency-dependent Rayleigh/viscoelastic damping: gamma_k = alpha_0 + beta * omega_k^2
-                    // (or explicit custom damping_ratio / t60_s when provided).
-                    let gamma_base = if let Some(zeta) = m.damping_ratio {
-                        zeta * omega
+                    // Frequency-dependent Rayleigh/viscoelastic damping:
+                    // Scale beta sublinearly with sqrt(damp_scale) when damping_scale > 1 so
+                    // increasing damping shortens body sustain without wiping out metallic HF shimmer.
+                    let gamma = if let Some(zeta) = m.damping_ratio {
+                        clamp(zeta * omega * damp_scale, MIN_DAMPING_RATE, 1.0e8)
                     } else if let Some(t60) = m.t60_s {
-                        LN_1000 / t60
+                        clamp((LN_1000 / t60) * damp_scale, MIN_DAMPING_RATE, 1.0e8)
                     } else {
-                        preset.rayleigh_alpha0 + preset.rayleigh_beta * omega * omega
+                        let beta_scale = if damp_scale > 1.0 {
+                            sqrt(damp_scale)
+                        } else {
+                            damp_scale
+                        };
+                        clamp(
+                            preset.rayleigh_alpha0 * damp_scale
+                                + preset.rayleigh_beta * omega * omega * beta_scale,
+                            MIN_DAMPING_RATE,
+                            1.0e8,
+                        )
                     };
-                    let gamma = clamp(gamma_base * damp_scale, MIN_DAMPING_RATE, 1.0e8);
 
                     // Strictly passive pole radius r < 1.
                     let r = clamp(exp(-gamma * dt), 0.0, MAX_POLE_RADIUS);
@@ -454,6 +473,7 @@ impl DspNode for ModalBank {
         self.residual_env = 0.0;
         self.prev_in_sample = 0.0;
         self.residual_filter.reset();
+        self.residual_body_filter.reset();
 
         self.compute_target_coeffs(true);
         Ok(())
@@ -468,6 +488,7 @@ impl DspNode for ModalBank {
         self.residual_env = 0.0;
         self.prev_in_sample = 0.0;
         self.residual_filter.reset();
+        self.residual_body_filter.reset();
         self.compute_target_coeffs(true);
     }
 
@@ -589,16 +610,18 @@ impl DspNode for ModalBank {
             let dx_in = fabs(x_in - self.prev_in_sample);
             self.prev_in_sample = x_in;
             if residual_mix > 0.0 {
-                let excite_res = trig_vel * TRIGGER_REF_PA * 0.35 + dx_in * 0.35;
+                let excite_res = trig_vel * TRIGGER_REF_PA * 0.45 + dx_in * 0.45;
                 if excite_res > self.residual_env {
                     self.residual_env = excite_res;
                 }
-                let noise = self.rng.next_bipolar_f64();
-                let filtered = self
-                    .residual_filter
-                    .process_sample(noise * self.residual_env);
+                let n1 = self.rng.next_bipolar_f64();
+                let n2 = self.rng.next_bipolar_f64();
+                let hi_snap = self.residual_filter.process_sample(n1 * self.residual_env);
+                let body_clack = self
+                    .residual_body_filter
+                    .process_sample(n2 * self.residual_env);
                 self.residual_env = flush_denormal_f64(self.residual_env * res_decay);
-                modal_sum += residual_mix * filtered;
+                modal_sum += residual_mix * (0.95 * hi_snap + 0.65 * body_clack);
             } else {
                 self.residual_env = 0.0;
             }

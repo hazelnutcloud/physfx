@@ -144,6 +144,7 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
             miss_distance_m: 1.0,
             downrange_distance_m: 2.0,
             ambient_temp_c: 20.0,
+            wake_mix: 0.5,
         },
     )
     .unwrap();

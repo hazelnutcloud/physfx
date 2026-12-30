@@ -6,14 +6,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
-use physfx_core::dsp::validate_block_finite;
+use physfx_core::dsp::{SvfMode, ZdfSvf, validate_block_finite};
 use physfx_core::math::{
     DENORMAL_THRESHOLD_F64, PI, STD_PRESSURE_KPA, TAU, cbrt, clamp, cos, exp, fabs,
-    flush_denormal_f64, pow, sin, sqrt,
+    flush_denormal_f64, pow, sin, sqrt, tanh,
 };
 use physfx_core::prelude::{
-    AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, PortDirection, PortSpec,
-    PortType, PrepareContext, ProcessContext, SampleRate, SignalDomain,
+    AudioSliceMut, DspError, DspNode, NodeCategory, NodeDescriptor, NodeRng, PortDirection,
+    PortSpec, PortType, PrepareContext, ProcessContext, SampleRate, SignalDomain,
 };
 
 use crate::ParamMeta;
@@ -79,6 +79,9 @@ pub struct FriedlanderBlastParams {
     pub azimuth_deg: f64,
     /// Optional weak-shock nonlinear pulse broadening factor (`0.0` = ideal Friedlander).
     pub weak_shock_broadening: f64,
+    /// Supersonic propellant / detonation gas-plume broadband blast turbulence (`0.0` = pure
+    /// analytic Friedlander shockwave, `0.55` = realistic rifle/HE propellant bark & roar).
+    pub gas_turbulence: f64,
 }
 
 impl Default for FriedlanderBlastParams {
@@ -92,6 +95,7 @@ impl Default for FriedlanderBlastParams {
             rise_time_us: 45.0,
             azimuth_deg: 0.0,
             weak_shock_broadening: 0.0,
+            gas_turbulence: 0.55,
         }
     }
 }
@@ -107,12 +111,13 @@ impl FriedlanderBlastParams {
         FRIEDLANDER_BLAST_PARAMS[5].validate(self.rise_time_us)?;
         FRIEDLANDER_BLAST_PARAMS[6].validate(self.azimuth_deg)?;
         FRIEDLANDER_BLAST_PARAMS[7].validate(self.weak_shock_broadening)?;
+        FRIEDLANDER_BLAST_PARAMS[8].validate(self.gas_turbulence)?;
         Ok(())
     }
 }
 
 /// Physical parameter metadata table for [`FriedlanderBlast`].
-pub static FRIEDLANDER_BLAST_PARAMS: [ParamMeta; 8] = [
+pub static FRIEDLANDER_BLAST_PARAMS: [ParamMeta; 9] = [
     ParamMeta {
         id: 0,
         name: "yield_kg",
@@ -184,6 +189,15 @@ pub static FRIEDLANDER_BLAST_PARAMS: [ParamMeta; 8] = [
         max: 2.0,
         unit: "dimensionless",
         description: "Optional nonlinear weak-shock pulse broadening factor (0.0 = ideal Friedlander).",
+    },
+    ParamMeta {
+        id: 8,
+        name: "gas_turbulence",
+        default: 0.55,
+        min: 0.0,
+        max: 1.5,
+        unit: "ratio",
+        description: "Supersonic propellant/detonation gas-plume broadband bark and low-end pressure body (0.0 = pure analytic Friedlander wave).",
     },
 ];
 
@@ -307,7 +321,7 @@ pub fn muzzle_directivity(azimuth_deg: f64) -> f64 {
     (1.0 + DIRECTIVITY_KAPPA * cos(rad)) / (1.0 + DIRECTIVITY_KAPPA)
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct BlastVoice {
     active: bool,
     sample_age: u64,
@@ -315,6 +329,22 @@ struct BlastVoice {
     t_pos_s: f64,
     alpha: f64,
     rise_s: f64,
+    // Supersonic propellant/detonation gas-plume turbulence state (3 ZDF SVF bands).
+    gas_level: f64,
+    crack_tau_s: f64,
+    body_tau_s: f64,
+    rumble_tau_s: f64,
+    crack_svf: ZdfSvf,
+    body_svf: ZdfSvf,
+    rumble_svf: ZdfSvf,
+    plume_lp: f64,
+    plume_lp_coeff: f64,
+}
+
+impl Default for BlastVoice {
+    fn default() -> Self {
+        Self::inactive()
+    }
 }
 
 impl BlastVoice {
@@ -326,11 +356,20 @@ impl BlastVoice {
             t_pos_s: 1.0e-3,
             alpha: 1.0,
             rise_s: 1.0e-4,
+            gas_level: 0.0,
+            crack_tau_s: 0.012,
+            body_tau_s: 0.045,
+            rumble_tau_s: 0.120,
+            crack_svf: ZdfSvf::new(),
+            body_svf: ZdfSvf::new(),
+            rumble_svf: ZdfSvf::new(),
+            plume_lp: 0.0,
+            plume_lp_coeff: 0.5,
         }
     }
 
     #[inline]
-    fn next_sample(&mut self, dt: f64) -> f64 {
+    fn next_sample(&mut self, dt: f64, rng: &mut NodeRng) -> f64 {
         if !self.active {
             return 0.0;
         }
@@ -339,7 +378,8 @@ impl BlastVoice {
         let t = (self.sample_age as f64 + 0.5) * dt;
         self.sample_age += 1;
 
-        if t < self.rise_s {
+        let mut shock_alive = true;
+        let shock = if t < self.rise_s {
             // C^2 smooth Hann-integral ramp: r(0)=0, r'(0)=r''(0)=0, r(1)=1, r'(1)=r''(1)=0.
             let u = t / self.rise_s;
             let ramp = u - sin(TAU * u) / TAU;
@@ -349,17 +389,57 @@ impl BlastVoice {
             let u = t_decay / self.t_pos_s;
             let exp_arg = self.alpha * u;
             if exp_arg >= VOICE_DECAY_CUTOFF_EXP {
-                self.active = false;
-                return 0.0;
+                shock_alive = false;
+                0.0
+            } else {
+                let val = self.peak_pa * (1.0 - u) * exp(-exp_arg);
+                let flushed = flush_denormal_f64(val);
+                if u > 1.0 && fabs(val) < DENORMAL_THRESHOLD_F64 {
+                    shock_alive = false;
+                    0.0
+                } else {
+                    flushed
+                }
             }
-            let val = self.peak_pa * (1.0 - u) * exp(-exp_arg);
-            let flushed = flush_denormal_f64(val);
-            if u > 1.0 && fabs(val) < DENORMAL_THRESHOLD_F64 {
-                self.active = false;
-                return 0.0;
+        };
+
+        let mut gas_alive = false;
+        let mut gas = 0.0;
+        if self.gas_level > 1.0e-9 && t >= self.rise_s {
+            let td = t - self.rise_s;
+            let max_arg = td / self.rumble_tau_s;
+            if max_arg < 16.0 {
+                gas_alive = true;
+                // Smooth fast onset right behind the shock front (zero pre-ring, zero click).
+                let onset_tau = (0.35 * self.t_pos_s).clamp(0.0004, 0.006);
+                let onset = 1.0 - exp(-td / onset_tau);
+
+                let e_crack = onset * exp(-td / self.crack_tau_s);
+                let e_body = onset * exp(-td / self.body_tau_s);
+                let e_rumble = onset * exp(-td / self.rumble_tau_s);
+
+                // Band-limited turbulent gas-plume excitation (low-passed to protect Nyquist).
+                let w1 = rng.next_bipolar_f64();
+                let w2 = rng.next_bipolar_f64();
+                let w3 = rng.next_bipolar_f64();
+                self.plume_lp =
+                    flush_denormal_f64(self.plume_lp + self.plume_lp_coeff * (w1 - self.plume_lp));
+
+                let crack_s = self.crack_svf.process_sample(self.plume_lp) * e_crack;
+                let body_s = self.body_svf.process_sample(w2) * e_body;
+                let rumble_s = self.rumble_svf.process_sample(w3) * e_rumble;
+
+                // Asymmetric turbulent shock-cell shaping: sharp crisp bark + thick chest punch.
+                let raw_plume = 0.72 * crack_s + 0.95 * body_s + 0.85 * rumble_s;
+                let shaped = tanh(1.65 * raw_plume) / 1.45;
+                gas = flush_denormal_f64(self.peak_pa * self.gas_level * shaped);
             }
-            flushed
         }
+
+        if !shock_alive && !gas_alive {
+            self.active = false;
+        }
+        flush_denormal_f64(shock + gas)
     }
 }
 
@@ -371,6 +451,8 @@ pub struct FriedlanderBlast {
     sample_rate: SampleRate,
     max_block_size: usize,
     voices: Vec<BlastVoice>,
+    rng_seed: [u8; 32],
+    rng: NodeRng,
 }
 
 impl FriedlanderBlast {
@@ -387,6 +469,8 @@ impl FriedlanderBlast {
             sample_rate: SampleRate::HZ_48000,
             max_block_size: 0,
             voices: Vec::new(),
+            rng_seed: [0u8; 32],
+            rng: NodeRng::from_seed([0u8; 32]),
         })
     }
 
@@ -465,13 +549,48 @@ impl FriedlanderBlast {
             }
         }
 
+        // Scale propellant / detonation gas-plume frequencies & durations physically with t_+:
+        // small-arms muzzle blasts (t_+ ~ 1 ms) produce a crisp 15-45 ms crack/bark;
+        // heavy HE detonations (t_+ ~ 10-40 ms) produce a massive 80-350 ms tearing blast wave.
+        let t_pos_clamped = t_pos_s.max(1.0e-6);
+        let scale_ref = clamp(pow(t_pos_clamped / 0.0012, 0.55), 0.5, 10.0);
+        let sr_f = sample_rate.as_f64();
+
+        let crack_fc = clamp(3200.0 / pow(scale_ref, 0.45), 650.0, (sr_f * 0.24).min(5200.0));
+        let body_fc = clamp(540.0 / pow(scale_ref, 0.55), 95.0, 900.0);
+        let rumble_fc = clamp(150.0 / pow(scale_ref, 0.45), 42.0, 240.0);
+
+        let mut crack_svf = ZdfSvf::new();
+        crack_svf.set_params(SvfMode::BandPass, crack_fc, 0.72, 0.0, sample_rate);
+        let mut body_svf = ZdfSvf::new();
+        body_svf.set_params(SvfMode::BandPass, body_fc, 0.85, 0.0, sample_rate);
+        let mut rumble_svf = ZdfSvf::new();
+        rumble_svf.set_params(SvfMode::LowPass, rumble_fc, 0.75, 0.0, sample_rate);
+
+        let crack_tau_s = clamp(0.011 * scale_ref, 0.006, 0.095);
+        let body_tau_s = clamp(0.032 * scale_ref, 0.016, 0.240);
+        let rumble_tau_s = clamp(0.075 * scale_ref, 0.035, 0.480);
+
+        // Band-limiting 1-pole pre-LP at ~9 kHz protects Nyquist (< -50 dB) across sample rates.
+        let pre_lp_fc = clamp(9500.0, 2000.0, sr_f * 0.26);
+        let plume_lp_coeff = 1.0 - exp(-TAU * pre_lp_fc * dt);
+
         self.voices[slot] = BlastVoice {
             active: true,
             sample_age: 0,
             peak_pa,
-            t_pos_s: if t_pos_s < 1.0e-6 { 1.0e-6 } else { t_pos_s },
+            t_pos_s: t_pos_clamped,
             alpha,
             rise_s,
+            gas_level: self.params.gas_turbulence,
+            crack_tau_s,
+            body_tau_s,
+            rumble_tau_s,
+            crack_svf,
+            body_svf,
+            rumble_svf,
+            plume_lp: 0.0,
+            plume_lp_coeff,
         };
     }
 }
@@ -491,6 +610,9 @@ impl DspNode for FriedlanderBlast {
         self.sample_rate = ctx.sample_rate;
         self.max_block_size = ctx.max_block_size;
         self.voices = vec![BlastVoice::inactive(); MAX_VOICES];
+        self.rng_seed =
+            NodeRng::derive_seed(ctx.global_seed, "node", &ctx.node_id, ctx.variation_index);
+        self.rng = NodeRng::from_seed(self.rng_seed);
         Ok(())
     }
 
@@ -498,6 +620,7 @@ impl DspNode for FriedlanderBlast {
         for v in self.voices.iter_mut() {
             *v = BlastVoice::inactive();
         }
+        self.rng = NodeRng::from_seed(self.rng_seed);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_>) -> Result<(), DspError> {
@@ -536,7 +659,7 @@ impl DspNode for FriedlanderBlast {
             let mut acc = 0.0f64;
             for voice in self.voices.iter_mut() {
                 if voice.active {
-                    acc += voice.next_sample(dt);
+                    acc += voice.next_sample(dt, &mut self.rng);
                 }
             }
             *out_sample = flush_denormal_f64(acc) as f32;
@@ -558,6 +681,7 @@ impl DspNode for FriedlanderBlast {
             "rise_time_us" => Some(5),
             "azimuth_deg" => Some(6),
             "weak_shock_broadening" => Some(7),
+            "gas_turbulence" => Some(8),
             _ => None,
         }
     }
@@ -576,6 +700,7 @@ impl DspNode for FriedlanderBlast {
             5 => self.params.rise_time_us = valid,
             6 => self.params.azimuth_deg = valid,
             7 => self.params.weak_shock_broadening = valid,
+            8 => self.params.gas_turbulence = valid,
             _ => return Err(DspError::UnknownParam("unknown FriedlanderBlast param id")),
         }
         Ok(())

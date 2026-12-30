@@ -284,11 +284,13 @@ pub struct RotorBladeBank {
     airspeed_sm: OnePoleSmoother,
     descent_sm: OnePoleSmoother,
     bvi_sm: OnePoleSmoother,
-    // Strouhal trailing-edge vortex & rotor downwash broadband shaping filters
+    // Strouhal trailing-edge vortex & rotor downwash broadband shaping filters + gust turbulence
     wash_lo_bp: ZdfSvf,
     wash_hi_bp: ZdfSvf,
     wash_lo_gain: f64,
     wash_hi_gain: f64,
+    gust_state: f64,
+    gust_coeff: f64,
 }
 
 impl RotorBladeBank {
@@ -318,6 +320,8 @@ impl RotorBladeBank {
             wash_hi_bp: ZdfSvf::new(),
             wash_lo_gain: 0.0,
             wash_hi_gain: 0.0,
+            gust_state: 0.0,
+            gust_coeff: 0.999,
         };
         node.init_blade_tracks();
         Ok(node)
@@ -399,9 +403,9 @@ impl RotorBladeBank {
         let bw_hi = sqrt(clamp(f_hi * q_hi / sr, 1.0e-5, 10.0));
 
         // Higher collective pitch thickens the turbulent boundary layer and wake air wash.
-        let pitch_wake = 0.45 + 0.85 * clamp(pitch_deg / 15.0, 0.0, 1.8);
-        self.wash_lo_gain = 0.34 * pitch_wake / bw_lo.max(1.0e-3);
-        self.wash_hi_gain = 0.24 * pitch_wake / bw_hi.max(1.0e-3);
+        let pitch_wake = 0.40 + 0.78 * clamp(pitch_deg / 15.0, 0.0, 1.8);
+        self.wash_lo_gain = 0.36 * pitch_wake / bw_lo.max(1.0e-3);
+        self.wash_hi_gain = 0.19 * pitch_wake / bw_hi.max(1.0e-3);
     }
 }
 
@@ -443,6 +447,7 @@ impl DspNode for RotorBladeBank {
         self.airspeed_sm = OnePoleSmoother::new(self.params.airspeed_mps, 6.0, ctx.sample_rate);
         self.descent_sm = OnePoleSmoother::new(self.params.descent_rate_mps, 6.0, ctx.sample_rate);
         self.bvi_sm = OnePoleSmoother::new(self.params.bvi_intensity, 6.0, ctx.sample_rate);
+        self.gust_coeff = exp(-TAU * 1.8 * ctx.sample_rate.inv_f64());
 
         self.reset();
         Ok(())
@@ -451,6 +456,7 @@ impl DspNode for RotorBladeBank {
     fn reset(&mut self) {
         self.rng = NodeRng::from_seed(self.rng_seed);
         self.shaft_phase = 0.0;
+        self.gust_state = 0.0;
         self.rpm_sm.reset(self.params.rpm);
         self.pitch_sm.reset(self.params.collective_pitch_deg);
         self.airspeed_sm.reset(self.params.airspeed_mps);
@@ -637,21 +643,30 @@ impl DspNode for RotorBladeBank {
             }
 
             // Normalize multi-blade pulse contributions slightly so 2..12 blades stay well-calibrated.
-            let blade_norm = 1.0 / sqrt(b_f64 * 0.25);
-            let pulse_pa = blade_norm * (thickness_hsi_sum + 2.35 * bvi_act * bvi_sum);
+            // Subtle slow atmospheric wind-gust turbulence adds organic cycle-to-cycle life.
+            let n_gust = self.rng.next_bipolar_f64();
+            self.gust_state = flush_denormal_f64(
+                self.gust_coeff * self.gust_state + (1.0 - self.gust_coeff) * n_gust * 4.5,
+            );
+            let gust_mod = clamp(1.0 + 0.14 * self.gust_state, 0.78, 1.24);
 
-            // 4. Strouhal trailing-edge vortex broadband noise amplitude-modulated at BPF ("whop-whop").
+            let blade_norm = 1.0 / sqrt(b_f64 * 0.25);
+            let pulse_pa =
+                blade_norm * (1.18 * thickness_hsi_sum + 2.35 * bvi_act * gust_mod * bvi_sum);
+
+            // 4. Strouhal trailing-edge vortex broadband noise deeply chopped at BPF ("THUP-wshh").
             let n_lo = self.rng.next_bipolar_f64();
             let n_hi = self.rng.next_bipolar_f64();
             let wash_lo = self.wash_lo_bp.process_sample(n_lo) * self.wash_lo_gain;
             let wash_hi = self.wash_hi_bp.process_sample(n_hi) * self.wash_hi_gain;
 
-            let am_depth = clamp(0.55 + 0.15 * pitch_norm, 0.45, 0.80);
-            let bpf_am = 1.0 + am_depth * cos(TAU * bpf_phase - 0.55);
+            let chop = pow(0.5 * (1.0 + cos(TAU * bpf_phase - 0.55)), 1.55);
+            let am_floor = clamp(0.28 - 0.08 * pitch_norm, 0.14, 0.32);
+            let bpf_am = am_floor + (1.55 - am_floor) * chop;
             let descent_turb_boost = 1.0 + 0.45 * bvi_act;
-            let wake_pa = bpf_am * shaft_asym * descent_turb_boost * (wash_lo + wash_hi);
+            let wake_pa = bpf_am * shaft_asym * gust_mod * descent_turb_boost * (wash_lo + wash_hi);
 
-            let total_pa = speed_scale * (loading_pa + pulse_pa + wake_pa);
+            let total_pa = speed_scale * (1.12 * loading_pa + pulse_pa + wake_pa);
             *out_sample = flush_denormal_f64(total_pa) as f32;
 
             // Advance shaft phase deterministically in [0.0, 1.0).

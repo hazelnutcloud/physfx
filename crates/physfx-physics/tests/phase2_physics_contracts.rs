@@ -446,6 +446,7 @@ fn ballistic_nwave_whitham_scaling_calibration_and_mach_cone_arrival_lead() {
         miss_distance_m: 4.0,
         downrange_distance_m: 25.0,
         ambient_temp_c: 20.0,
+        wake_mix: 0.0,
     };
 
     // Calibration: realistic ~1-3 kPa at 4 m for 5.56mm M=2.7
@@ -533,6 +534,7 @@ fn ballistic_nwave_whitham_scaling_calibration_and_mach_cone_arrival_lead() {
                 miss_distance_m: miss_m,
                 downrange_distance_m: 100.0,
                 ambient_temp_c: 20.0,
+                wake_mix: 0.0,
             },
         )
         .unwrap();
@@ -608,6 +610,7 @@ fn ballistic_nwave_whitham_scaling_calibration_and_mach_cone_arrival_lead() {
             miss_distance_m: 50.0,
             downrange_distance_m: 10.0,
             ambient_temp_c: 20.0,
+            wake_mix: 0.0,
         },
     )
     .unwrap();
@@ -1313,6 +1316,7 @@ fn phase2_extreme_parameter_stability_sweep_zero_nan_or_inf() {
                     miss_distance_m: 0.1,
                     downrange_distance_m: 0.1,
                     ambient_temp_c: -60.0,
+                    wake_mix: 0.0,
                 },
             ),
             (
@@ -1325,6 +1329,7 @@ fn phase2_extreme_parameter_stability_sweep_zero_nan_or_inf() {
                     miss_distance_m: 500.0,
                     downrange_distance_m: 2000.0,
                     ambient_temp_c: 60.0,
+                    wake_mix: 1.5,
                 },
             ),
         ];
@@ -1562,5 +1567,36 @@ fn phase2_extreme_parameter_stability_sweep_zero_nan_or_inf() {
             AeolianWhooshParams::default()
         )
         .is_err()
+    );
+}
+
+#[test]
+fn fireball_turbulence_decays_within_realistic_bounds() {
+    // Regression guard for Stage 3A FireballTurbulence decay calibration:
+    // With rumble_decay_s = 1.5 s, fireball roar must decay > 30 dB by 2.4..2.8 s rather than
+    // lingering for 7+ seconds with permanent crackle floor.
+    let sr = SampleRate::HZ_48000;
+    let mut fb = FireballTurbulence::new(
+        FireballTurbulenceConfig { band_count: 6 },
+        FireballTurbulenceParams {
+            gas_temp_k: 2_200.0,
+            expansion_rate: 1.4,
+            crackle_density: 160.0,
+            crackle_skewness: 0.85,
+            rumble_decay_s: 1.5,
+            pressure_scale_pa: 8_000.0,
+        },
+    )
+    .unwrap();
+    fb.prepare(&prep_ctx(sr, "fb_decay_guard")).unwrap();
+    let total = 48_000 * 3; // 3.0 s
+    let out = render_source(&mut fb, sr, total, &[(240, 1.0)]);
+
+    let early = rms(&out[480..14_400]); // 10..300 ms
+    let late = rms(&out[115_200..134_400]); // 2.4..2.8 s
+    let drop_db = 20.0 * (early / late.max(1.0e-12)).log10();
+    assert!(
+        drop_db > 30.0,
+        "FireballTurbulence (rumble_decay_s=1.5s) must decay > 30 dB by 2.4..2.8 s, got {drop_db:.1} dB"
     );
 }

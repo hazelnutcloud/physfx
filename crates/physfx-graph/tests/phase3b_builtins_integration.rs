@@ -216,17 +216,18 @@ fn crossplane_v8_accel_liftoff_pdc_periodic_and_reset_determinism() {
     let mut graph_b = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
     // Exact PDC latency accounting:
-    // - PistonEngine1D (X4 = 23 samples): pdc_in = 0, pdc_out = 23
-    // - SpatialPanner (0 samples): pdc_in = 23, pdc_out = 23
-    // - GameFeelMaster (X4 = 23 + 2.0 ms lookahead @ 48 kHz = 96 => 119 samples):
-    //   pdc_in = 23, pdc_out = 23 + 119 = 142
+    // - PistonEngine1D (X4 = 55 samples): pdc_in = 0, pdc_out = 55
+    // - SpatialPanner (0 samples): pdc_in = 55, pdc_out = 55
+    // - GameFeelMaster (X4 = 55 + 2.0 ms lookahead @ 48 kHz = 96 => 151 samples):
+    //   pdc_in = 55, pdc_out = 55 + 151 = 206
+    let os4 = physfx_core::oversample::OversampleFactor::X4.round_trip_latency_samples();
     assert_eq!(graph_a.node_pdc_in_latency("engine"), Some(0));
-    assert_eq!(graph_a.node_pdc_out_latency("engine"), Some(23));
-    assert_eq!(graph_a.node_pdc_in_latency("pan"), Some(23));
-    assert_eq!(graph_a.node_pdc_out_latency("pan"), Some(23));
-    assert_eq!(graph_a.node_pdc_in_latency("master"), Some(23));
-    assert_eq!(graph_a.node_pdc_out_latency("master"), Some(23 + 23 + 96));
-    assert_eq!(graph_a.total_pdc_latency_samples(), 23 + 23 + 96);
+    assert_eq!(graph_a.node_pdc_out_latency("engine"), Some(os4));
+    assert_eq!(graph_a.node_pdc_in_latency("pan"), Some(os4));
+    assert_eq!(graph_a.node_pdc_out_latency("pan"), Some(os4));
+    assert_eq!(graph_a.node_pdc_in_latency("master"), Some(os4));
+    assert_eq!(graph_a.node_pdc_out_latency("master"), Some(os4 + os4 + 96));
+    assert_eq!(graph_a.total_pdc_latency_samples(), os4 + os4 + 96);
 
     // 4-stroke fundamental period: 120.0 / rpm (at default 1200 RPM => 0.1 s).
     let expected_4stroke_period = 120.0 / 1200.0;
@@ -254,7 +255,7 @@ fn crossplane_v8_accel_liftoff_pdc_periodic_and_reset_determinism() {
     validate_patch(&patch_str_os, &reg, &BTreeMap::new()).unwrap();
     let mut graph_str_os =
         CompiledGraph::compile(&patch_str_os, &reg, &BTreeMap::new(), 0).unwrap();
-    assert_eq!(graph_str_os.total_pdc_latency_samples(), 23 + 23 + 96);
+    assert_eq!(graph_str_os.total_pdc_latency_samples(), os4 + os4 + 96);
 
     // Render 21,600 frames (450 ms, covering RPM acceleration + throttle lift-off overrun phase).
     let total_frames = 21_600;
@@ -374,8 +375,11 @@ fn two_stroke_engine_fundamental_period_custom_geometry_and_multi_periodic_lock(
         g1.fundamental_period_s()
     );
 
-    // X2 oversampling reports 15-sample PDC latency.
-    assert_eq!(g1.total_pdc_latency_samples(), 15);
+    // X2 oversampling reports steep 95-tap Kaiser FIR PDC latency.
+    assert_eq!(
+        g1.total_pdc_latency_samples(),
+        physfx_core::oversample::OversampleFactor::X2.round_trip_latency_samples()
+    );
 
     // Macro override updating RPM to 3000.0 -> 60.0 / 3000.0 = 0.02 s.
     let mut overrides = BTreeMap::new();

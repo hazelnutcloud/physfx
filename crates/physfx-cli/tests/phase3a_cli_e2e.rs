@@ -553,11 +553,23 @@ fn loop_e2e_heli_rotor_jet_turbine_pouring_water_determinism_and_errors() {
         "heli_rotor loop WAV SHA-256 diverged between two identical runs"
     );
 
-    // --- 3B. jet_turbine_pass: --snap-cycles --analyze --json -> TelemetryReport + smpl ---
-    let jet_str = root
-        .join("presets/jet_turbine_pass.physfx.json")
-        .to_string_lossy()
-        .into_owned();
+    // --- 3B. steady-state TurbineSpool loop: --snap-cycles --analyze --json -> TelemetryReport + smpl ---
+    // Strip passby automation from jet_turbine_pass so the loop tests steady PeriodicSource coherence.
+    let mut jet_val: Value = serde_json::from_slice(
+        &std::fs::read(root.join("presets/jet_turbine_pass.physfx.json")).expect("read jet"),
+    )
+    .expect("parse jet");
+    jet_val.as_object_mut().unwrap().remove("automation");
+    jet_val["nodes"]["flyby_air"]["config"]["apply_propagation_delay"] = serde_json::json!(false);
+    jet_val["nodes"]["flyby_air"]["params"]["distance_m"] = serde_json::json!(35.0);
+    jet_val["macros"]["observer_angle_deg"]["default"] = serde_json::json!(45.0);
+    let jet_steady_path = tmp.child("jet_steady.physfx.json");
+    std::fs::write(
+        &jet_steady_path,
+        serde_json::to_vec_pretty(&jet_val).expect("serialize steady jet"),
+    )
+    .expect("write steady jet");
+    let jet_str = jet_steady_path.to_string_lossy().into_owned();
     let jet_wav = tmp.child("jet_loop.wav");
     let jet_wav_str = jet_wav.to_string_lossy().into_owned();
 
@@ -741,7 +753,21 @@ fn loop_e2e_heli_rotor_jet_turbine_pouring_water_determinism_and_errors() {
 #[test]
 fn batch_rtpc_loop_sweep_e2e_manifest_determinism_and_error_codes() {
     let tmp = TempDir::new("batch_sweep_e2e");
-    let jet_path = repo_root().join("presets/jet_turbine_pass.physfx.json");
+    // Build steady-state TurbineSpool patch (no flyby automation) for RTPC loop sweep verification.
+    let mut jet_val: Value = serde_json::from_slice(
+        &std::fs::read(repo_root().join("presets/jet_turbine_pass.physfx.json")).expect("read jet"),
+    )
+    .expect("parse jet");
+    jet_val.as_object_mut().unwrap().remove("automation");
+    jet_val["nodes"]["flyby_air"]["config"]["apply_propagation_delay"] = serde_json::json!(false);
+    jet_val["nodes"]["flyby_air"]["params"]["distance_m"] = serde_json::json!(35.0);
+    jet_val["macros"]["observer_angle_deg"]["default"] = serde_json::json!(45.0);
+    let jet_path = tmp.child("jet_steady_sweep.physfx.json");
+    std::fs::write(
+        &jet_path,
+        serde_json::to_vec_pretty(&jet_val).expect("serialize steady jet"),
+    )
+    .expect("write steady jet");
     let jet_str = jet_path.to_string_lossy().into_owned();
 
     let dir_a = tmp.child("sweep_a");

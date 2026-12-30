@@ -433,8 +433,8 @@ fn asymmetric_capsule_saturate(u: f64, overload: f64) -> f64 {
     if overload <= 1.0e-9 {
         return u;
     }
-    let s = 1.2 * overload;
-    let b = 0.35 * overload;
+    let s = 1.15 * overload;
+    let b = 0.24 * overload;
     let tb = tanh(b);
     let sech2 = (1.0 - tb * tb).max(1.0e-6);
     (tanh(s * u + b) - tb) / (s * sech2)
@@ -879,15 +879,17 @@ impl DspNode for GameFeelMaster {
                 if self.sub_active {
                     let tau = (sub_decay_ms * 0.001).max(0.010);
                     let freq =
-                        sub_end + (sub_start - sub_end) * exp(-self.sub_time_s / (0.35 * tau));
-                    let attack_ramp = (self.sub_time_s / 0.001).min(1.0);
-                    let decay_env = exp(-3.0 * self.sub_time_s / tau);
+                        sub_end + (sub_start - sub_end) * exp(-self.sub_time_s / (0.25 * tau));
+                    let attack_ramp = (self.sub_time_s / 0.002).min(1.0);
+                    let decay_env = exp(-3.6 * self.sub_time_s / tau);
                     let env = attack_ramp * decay_env;
                     if decay_env < 1.0e-5 {
                         self.sub_active = false;
                     } else {
-                        let sub_amp = 0.25 * (db_to_lin(sub_db) - 1.0) * self.sub_trigger_level;
-                        let sub_sample = sin(self.sub_phase) * env * sub_amp;
+                        let sub_amp = 0.19 * (db_to_lin(sub_db) - 1.0) * self.sub_trigger_level;
+                        let warm2 = 0.16 * exp(-6.5 * self.sub_time_s / tau);
+                        let wave = sin(self.sub_phase) + warm2 * sin(2.0 * self.sub_phase);
+                        let sub_sample = wave * env * sub_amp;
                         l += sub_sample;
                         r += sub_sample;
 

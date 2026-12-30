@@ -1401,3 +1401,38 @@ fn piston_engine_extreme_parameter_stability_sweep_zero_nan_or_inf() {
     assert!(validate_block_finite(&out_vt).is_ok());
     assert!(rms(&out_vt[256..]) > 0.1);
 }
+
+#[test]
+fn full_throttle_acceleration_never_triggers_overrun_pops() {
+    // Regression guard for Stage 3C inverted-smoothstep fix:
+    // At high RPM + wide-open throttle (0.95), overrun_pops = 1.0 must produce ZERO afterfire
+    // pops (identical peak/RMS to overrun_pops = 0.0).
+    let sr = SampleRate::HZ_48000;
+    let render_wot = |pops: f64| -> Vec<f32> {
+        let mut v8 = PistonEngine1D::new(
+            PistonEngine1DConfig::default(),
+            PistonEngine1DParams {
+                rpm: 5_200.0,
+                throttle: 0.95,
+                load: 0.85,
+                exhaust_temp_k: 1_050.0,
+                muffler_damping: 0.35,
+                intake_mix: 0.30,
+                mech_mix: 0.15,
+                overrun_pops: pops,
+            },
+        )
+        .unwrap();
+        v8.prepare(&prep_ctx(sr, "wot_no_pops")).unwrap();
+        render_source(&mut v8, sr, 48_000)
+    };
+
+    let wot_off = render_wot(0.0);
+    let wot_on = render_wot(1.0);
+    let peak_off = peak_abs(&wot_off[4_800..]);
+    let peak_on = peak_abs(&wot_on[4_800..]);
+    assert!(
+        (peak_on - peak_off).abs() / peak_off.max(1.0e-12) < 0.05,
+        "full-throttle acceleration must never fire overrun pops: peak_on={peak_on:.2}, peak_off={peak_off:.2}"
+    );
+}

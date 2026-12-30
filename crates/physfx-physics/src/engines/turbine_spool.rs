@@ -272,20 +272,34 @@ pub struct TurbineSpool {
     angle_sm: OnePoleSmoother,
     ab_sm: OnePoleSmoother,
     surge_sm: OnePoleSmoother,
-    // Jet shear-layer, BBSAN shock cell, afterburner & surge shaping filters
+    // Seamless 4-band Tam/Lighthill jet roar, BBSAN shock cell, afterburner & intake shear filters
+    jet_sub_lp: ZdfSvf,
     jet_low_lp: ZdfSvf,
     jet_low_hp: ZdfSvf,
+    jet_mid_bp: ZdfSvf,
     jet_fine_bp: ZdfSvf,
+    intake_air_bp: ZdfSvf,
+    n1_howl_bp: ZdfSvf,
+    n2_howl_bp: ZdfSvf,
     bbsan_bp: ZdfSvf,
     ab_sub_lp: ZdfSvf,
     ab_crackle_bp: ZdfSvf,
     surge_chug_bp: ZdfSvf,
-    // Slow turbulent modulation state for jet plume & afterburner rumble
+    // Multi-timescale turbulent plume billow & intake shear modulation states
     rumble_state: f64,
     rumble_coeff: f64,
+    billow_state: f64,
+    billow_coeff: f64,
+    tone_mod_state: f64,
+    tone_mod_coeff: f64,
     // Cached per-sub-block filter gains
+    jet_sub_gain: f64,
     jet_low_gain: f64,
+    jet_mid_gain: f64,
     jet_fine_gain: f64,
+    intake_air_gain: f64,
+    n1_howl_gain: f64,
+    n2_howl_gain: f64,
     bbsan_gain: f64,
     ab_sub_gain: f64,
     ab_crackle_gain: f64,
@@ -317,17 +331,31 @@ impl TurbineSpool {
             angle_sm: OnePoleSmoother::new(params.observer_angle_deg, 6.0, sr),
             ab_sm: OnePoleSmoother::new(params.afterburner_mix, 6.0, sr),
             surge_sm: OnePoleSmoother::new(params.surge_depth, 6.0, sr),
+            jet_sub_lp: ZdfSvf::new(),
             jet_low_lp: ZdfSvf::new(),
             jet_low_hp: ZdfSvf::new(),
+            jet_mid_bp: ZdfSvf::new(),
             jet_fine_bp: ZdfSvf::new(),
+            intake_air_bp: ZdfSvf::new(),
+            n1_howl_bp: ZdfSvf::new(),
+            n2_howl_bp: ZdfSvf::new(),
             bbsan_bp: ZdfSvf::new(),
             ab_sub_lp: ZdfSvf::new(),
             ab_crackle_bp: ZdfSvf::new(),
             surge_chug_bp: ZdfSvf::new(),
             rumble_state: 0.0,
             rumble_coeff: 0.995,
+            billow_state: 0.0,
+            billow_coeff: 0.999,
+            tone_mod_state: 0.0,
+            tone_mod_coeff: 0.995,
+            jet_sub_gain: 0.0,
             jet_low_gain: 0.0,
+            jet_mid_gain: 0.0,
             jet_fine_gain: 0.0,
+            intake_air_gain: 0.0,
+            n1_howl_gain: 0.0,
+            n2_howl_gain: 0.0,
             bbsan_gain: 0.0,
             ab_sub_gain: 0.0,
             ab_crackle_gain: 0.0,
@@ -376,10 +404,11 @@ impl TurbineSpool {
 
         for idx in 0..count {
             let k = (idx + 1) as f64;
-            // Characteristic turbofan buzz-saw spectral envelope: strong lower-mid shaft orders
-            // (k = 1..~0.75 * B) with jagged deterministic blade-shock stagger across orders.
+            // Characteristic turbofan buzz-saw spectral envelope: peaks in lower-mid shaft orders
+            // and rolls off smoothly toward B so there is no artificial brick-wall cutoff shelf.
             let norm_k = k / f_count.max(1.0);
-            let env = (0.55 + 0.85 * sin(PI * clamp(norm_k, 0.05, 0.95))) * exp(-0.45 * norm_k);
+            let env =
+                pow(sin(PI * clamp(norm_k, 0.04, 0.96)), 1.35) * exp(-1.15 * norm_k);
             let stagger = 0.60 + 0.55 * fabs(sin(2.73 * k + 0.81 * cos(1.47 * k)));
             let amp = env * stagger;
             self.mpt_amp[idx] = amp;
@@ -403,7 +432,7 @@ impl TurbineSpool {
         }
     }
 
-    fn update_jet_filters(&mut self, exhaust_mach: f64, obs_angle_deg: f64) {
+    fn update_jet_filters(&mut self, n1_rpm: f64, n2_rpm: f64, exhaust_mach: f64, obs_angle_deg: f64) {
         let sr = self.sample_rate.as_f64();
         let nyq_safe = sr * 0.43;
         let rad = self.config.fan_radius_m;
@@ -412,36 +441,81 @@ impl TurbineSpool {
         let size_freq_scale = clamp(0.85 / rad, 0.35, 3.5);
         let mach_freq_scale = clamp(0.65 + 0.55 * exhaust_mach, 0.5, 2.4);
 
-        // Aft polar angles emphasize deeper Tam large-scale mixing roar; broadside is brighter.
+        // Seamless 4-band Tam/Lighthill jet shear-layer roar (eliminating sharp noise shelves):
+        // 1) Deep sub-bass plume rumble (45..160 Hz)
+        let f_sub = clamp(120.0 * sqrt(size_freq_scale), 45.0, 260.0);
+        self.jet_sub_lp
+            .set_params(SvfMode::LowPass, f_sub, 0.78, 0.0, self.sample_rate);
+        let bw_sub = sqrt(clamp(f_sub / sr, 1.0e-5, 0.5));
+        self.jet_sub_gain = 1.15 / bw_sub.max(1.0e-3);
+
+        // 2) Low-mid thunderous large-scale turbulent mixing roar (120..700 Hz)
         let aft_u = clamp((obs_angle_deg - 60.0) / 120.0, 0.0, 1.0);
         let f_low_hi = clamp(
-            lerp(950.0, 520.0, aft_u) * size_freq_scale * mach_freq_scale,
+            lerp(820.0, 480.0, aft_u) * size_freq_scale * mach_freq_scale,
             160.0,
-            nyq_safe * 0.65,
+            nyq_safe * 0.55,
         );
         let f_low_lo = clamp(
-            32.0 * sqrt(size_freq_scale),
-            20.0,
-            (f_low_hi * 0.35).max(20.0),
+            55.0 * sqrt(size_freq_scale),
+            24.0,
+            (f_low_hi * 0.35).max(24.0),
         );
         self.jet_low_lp
             .set_params(SvfMode::LowPass, f_low_hi, 0.707, 0.0, self.sample_rate);
         self.jet_low_hp
             .set_params(SvfMode::HighPass, f_low_lo, 0.707, 0.0, self.sample_rate);
         let bw_low = sqrt(clamp((f_low_hi - f_low_lo) / sr, 1.0e-4, 0.5));
-        self.jet_low_gain = 1.05 / bw_low.max(1.0e-3);
+        self.jet_low_gain = 1.20 / bw_low.max(1.0e-3);
 
-        // Fine-scale shear-layer turbulence bandpass.
-        let f_fine = clamp(
-            1_850.0 * sqrt(size_freq_scale) * sqrt(mach_freq_scale),
-            550.0,
-            nyq_safe * 0.85,
+        // 3) Mid-band tearing jet roar (650..1800 Hz) bridging smoothly into fine-scale hiss
+        let f_mid = clamp(
+            1_050.0 * sqrt(size_freq_scale) * sqrt(mach_freq_scale),
+            380.0,
+            nyq_safe * 0.65,
         );
-        let q_fine = 0.75;
+        self.jet_mid_bp
+            .set_params(SvfMode::BandPass, f_mid, 0.65, 0.0, self.sample_rate);
+        let bw_mid = sqrt(clamp(f_mid * 0.65 / sr, 1.0e-4, 10.0));
+        self.jet_mid_gain = 0.85 / bw_mid.max(1.0e-3);
+
+        // 4) Fine-scale high-frequency shear-layer air rush (1.8..5.5 kHz, softly tilted)
+        let f_fine = clamp(
+            2_900.0 * sqrt(size_freq_scale) * sqrt(mach_freq_scale),
+            900.0,
+            nyq_safe * 0.82,
+        );
+        let q_fine = 0.55;
         self.jet_fine_bp
             .set_params(SvfMode::BandPass, f_fine, q_fine, 0.0, self.sample_rate);
         let bw_fine = sqrt(clamp(f_fine * q_fine / sr, 1.0e-4, 10.0));
-        self.jet_fine_gain = 0.58 / bw_fine.max(1.0e-3);
+        self.jet_fine_gain = 0.42 / bw_fine.max(1.0e-3);
+
+        // Forward intake nacelle broadband air-suction rush + narrowband turbulent blade-whine
+        // skirts tracking N1 & N2 BPF so the turbine howls organically like rushing air, not pure sines.
+        let f_in_air = clamp(2_200.0 * sqrt(size_freq_scale), 700.0, nyq_safe * 0.78);
+        self.intake_air_bp
+            .set_params(SvfMode::BandPass, f_in_air, 0.65, 0.0, self.sample_rate);
+        let bw_in_air = sqrt(clamp(f_in_air * 0.65 / sr, 1.0e-4, 10.0));
+        self.intake_air_gain = 0.42 / bw_in_air.max(1.0e-3);
+
+        let f_n1_bpf = (self.config.fan_blades as f64) * n1_rpm / 60.0;
+        let f_n1_vis = nyquist_fade(f_n1_bpf, sr);
+        let f_n1_c = clamp(f_n1_bpf, 80.0, nyq_safe * 0.90);
+        let q_n1 = 10.0;
+        self.n1_howl_bp
+            .set_params(SvfMode::BandPass, f_n1_c, q_n1, 0.0, self.sample_rate);
+        let bw_n1 = sqrt(clamp(f_n1_c * q_n1 / sr, 1.0e-5, 100.0));
+        self.n1_howl_gain = 0.22 * f_n1_vis / bw_n1.max(1.0e-3);
+
+        let f_n2_bpf = (N2_COMPRESSOR_BLADES as f64) * n2_rpm / 60.0;
+        let f_n2_vis = nyquist_fade(f_n2_bpf, sr);
+        let f_n2_c = clamp(f_n2_bpf, 120.0, nyq_safe * 0.92);
+        let q_n2 = 10.0;
+        self.n2_howl_bp
+            .set_params(SvfMode::BandPass, f_n2_c, q_n2, 0.0, self.sample_rate);
+        let bw_n2 = sqrt(clamp(f_n2_c * q_n2 / sr, 1.0e-5, 100.0));
+        self.n2_howl_gain = 0.25 * f_n2_vis / bw_n2.max(1.0e-3);
 
         // Broadband Shock-Associated Noise (BBSAN) spectral ridge for supersonic exhaust (M > 1.0).
         if exhaust_mach > 1.0 {
@@ -527,8 +601,10 @@ impl DspNode for TurbineSpool {
         self.ab_sm = OnePoleSmoother::new(self.params.afterburner_mix, 6.0, ctx.sample_rate);
         self.surge_sm = OnePoleSmoother::new(self.params.surge_depth, 6.0, ctx.sample_rate);
 
-        // ~22 Hz turbulent plume/afterburner rumble modulation lowpass.
+        // Multi-timescale turbulent plume billow (~4.5 Hz & ~22 Hz) + intake tonal shear (~18 Hz).
         self.rumble_coeff = exp(-TAU * 22.0 * ctx.sample_rate.inv_f64());
+        self.billow_coeff = exp(-TAU * 4.5 * ctx.sample_rate.inv_f64());
+        self.tone_mod_coeff = exp(-TAU * 18.0 * ctx.sample_rate.inv_f64());
 
         self.reset();
         Ok(())
@@ -540,20 +616,32 @@ impl DspNode for TurbineSpool {
         self.theta_n2 = 0.0;
         self.surge_phase = 0.0;
         self.rumble_state = 0.0;
+        self.billow_state = 0.0;
+        self.tone_mod_state = 0.0;
         self.n1_sm.reset(self.params.n1_rpm);
         self.n2_sm.reset(self.params.n2_rpm);
         self.mach_sm.reset(self.params.exhaust_mach);
         self.angle_sm.reset(self.params.observer_angle_deg);
         self.ab_sm.reset(self.params.afterburner_mix);
         self.surge_sm.reset(self.params.surge_depth);
+        self.jet_sub_lp.reset();
         self.jet_low_lp.reset();
         self.jet_low_hp.reset();
+        self.jet_mid_bp.reset();
         self.jet_fine_bp.reset();
+        self.intake_air_bp.reset();
+        self.n1_howl_bp.reset();
+        self.n2_howl_bp.reset();
         self.bbsan_bp.reset();
         self.ab_sub_lp.reset();
         self.ab_crackle_bp.reset();
         self.surge_chug_bp.reset();
-        self.update_jet_filters(self.params.exhaust_mach, self.params.observer_angle_deg);
+        self.update_jet_filters(
+            self.params.n1_rpm,
+            self.params.n2_rpm,
+            self.params.exhaust_mach,
+            self.params.observer_angle_deg,
+        );
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_>) -> Result<(), DspError> {
@@ -589,6 +677,10 @@ impl DspNode for TurbineSpool {
         let size_amp_scale = clamp(pow(fan_radius / 0.85, 0.45), 0.35, 2.2);
         let rumble_c = self.rumble_coeff;
         let one_minus_rumble = 1.0 - rumble_c;
+        let billow_c = self.billow_coeff;
+        let one_minus_billow = 1.0 - billow_c;
+        let tone_c = self.tone_mod_coeff;
+        let one_minus_tone = 1.0 - tone_c;
 
         for (sample_idx, out_sample) in out[..frames].iter_mut().enumerate() {
             let n1_rpm = self.n1_sm.next_sample();
@@ -599,7 +691,7 @@ impl DspNode for TurbineSpool {
             let surge_depth = self.surge_sm.next_sample();
 
             if sample_idx % COEFF_UPDATE_STRIDE == 0 {
-                self.update_jet_filters(exhaust_mach, obs_angle);
+                self.update_jet_filters(n1_rpm, n2_rpm, exhaust_mach, obs_angle);
             }
 
             let f_n1_shaft = n1_rpm / 60.0;
@@ -628,42 +720,43 @@ impl DspNode for TurbineSpool {
             let ph_n1 = self.theta_n1;
             let ph_n2 = self.theta_n2;
 
-            // 1. Dual-spool (N1/N2) BPF + stator interaction tones (cleanly muted above 0.47 * sr).
+            // 1. Dual-spool (N1/N2) BPF + subtle stator interaction tones (softened upper harmonics
+            //    paired below with aerodynamic turbulent blade-howl skirts).
             let mut n1_tone = 0.0f64;
             let f1 = nyquist_fade(f_n1_bpf, sr);
             if f1 > 0.0 {
-                n1_tone += f1 * sin(TAU * fan_blades_f * ph_n1);
+                n1_tone += 0.92 * f1 * sin(TAU * fan_blades_f * ph_n1);
             }
             let f2 = nyquist_fade(2.0 * f_n1_bpf, sr);
             if f2 > 0.0 {
-                n1_tone += 0.42 * f2 * sin(TAU * 2.0 * fan_blades_f * ph_n1 + 0.55);
+                n1_tone += 0.22 * f2 * sin(TAU * 2.0 * fan_blades_f * ph_n1 + 0.55);
             }
             let f3 = nyquist_fade(3.0 * f_n1_bpf, sr);
             if f3 > 0.0 {
-                n1_tone += 0.18 * f3 * sin(TAU * 3.0 * fan_blades_f * ph_n1 + 1.15);
+                n1_tone += 0.07 * f3 * sin(TAU * 3.0 * fan_blades_f * ph_n1 + 1.15);
             }
 
             let mut n2_tone = 0.0f64;
             let g1 = nyquist_fade(f_n2_bpf, sr);
             if g1 > 0.0 {
-                n2_tone += 0.58 * g1 * sin(TAU * n2_blades_f * ph_n2 + 0.30);
+                n2_tone += 0.52 * g1 * sin(TAU * n2_blades_f * ph_n2 + 0.30);
             }
             let g2 = nyquist_fade(2.0 * f_n2_bpf, sr);
             if g2 > 0.0 {
-                n2_tone += 0.20 * g2 * sin(TAU * 2.0 * n2_blades_f * ph_n2 + 1.10);
+                n2_tone += 0.13 * g2 * sin(TAU * 2.0 * n2_blades_f * ph_n2 + 1.10);
             }
-            // Stator / spool interaction sum & difference tones.
+            // Subtle stator / spool interaction sum & difference tones.
             let f_diff = fabs(f_n2_bpf - f_n1_bpf);
             let g_diff = nyquist_fade(f_diff, sr);
             if g_diff > 0.0 {
                 n2_tone +=
-                    0.14 * g_diff * sin(TAU * (n2_blades_f * ph_n2 - fan_blades_f * ph_n1) + 0.70);
+                    0.06 * g_diff * sin(TAU * (n2_blades_f * ph_n2 - fan_blades_f * ph_n1) + 0.70);
             }
             let f_sum = f_n2_bpf + f_n1_bpf;
             let g_sum = nyquist_fade(f_sum, sr);
             if g_sum > 0.0 {
                 n2_tone +=
-                    0.10 * g_sum * sin(TAU * (n2_blades_f * ph_n2 + fan_blades_f * ph_n1) + 1.40);
+                    0.04 * g_sum * sin(TAU * (n2_blades_f * ph_n2 + fan_blades_f * ph_n1) + 1.40);
             }
 
             // 2. Supersonic fan-tip buzz-saw Multiple Pure Tones (MPTs) at 1x N1 shaft orders.
@@ -671,7 +764,7 @@ impl DspNode for TurbineSpool {
             let mpt_ramp = smoothstep(0.95, 1.06, m_fan);
             let mpt_tone = if mpt_ramp > 0.0 {
                 let mpt_supersonic_boost = if m_fan > 1.06 {
-                    1.0 + 0.35 * tanh((m_fan - 1.06) * 2.0)
+                    1.0 + 0.30 * tanh((m_fan - 1.06) * 2.0)
                 } else {
                     1.0
                 };
@@ -687,15 +780,22 @@ impl DspNode for TurbineSpool {
                             * sin(order * base_ang + self.mpt_phase[idx]);
                     }
                 }
-                mpt_ramp * mpt_supersonic_boost * 1.35 * sum_mpt
+                mpt_ramp * mpt_supersonic_boost * 0.90 * sum_mpt
             } else {
                 0.0
             };
 
-            // Fan tonal aerodynamic pressure scaling with tip Mach (bounded at extreme RPM).
+            // Fan tonal aerodynamic pressure scaling with tip Mach (organic turbulence AM so fan
+            // whine breathes through real intake air instead of freezing like a lab sine generator).
+            let n_tmod = self.rng.next_bipolar_f64();
+            self.tone_mod_state = flush_denormal_f64(
+                tone_c * self.tone_mod_state + one_minus_tone * n_tmod * 4.5,
+            );
+            let tone_shear_am = clamp(1.0 + 0.28 * self.tone_mod_state, 0.58, 1.45);
+
             let m_fan_eff = clamp(m_fan, 0.05, 1.8);
             let fan_amp =
-                5.8 * pow(m_fan_eff / 0.90, 1.35) / sqrt(1.0 + pow(m_fan_eff / 1.35, 3.0));
+                4.2 * pow(m_fan_eff / 0.90, 1.35) / sqrt(1.0 + pow(m_fan_eff / 1.35, 3.0));
 
             // Surge chug noise burst (scales with fan pressure; only active when surge_depth > 0).
             let surge_chug = if surge_chug_env > 1.0e-6 {
@@ -707,25 +807,50 @@ impl DspNode for TurbineSpool {
                 0.0
             };
 
-            let intake_layer =
-                fan_amp * surge_tone_amp * (n1_tone + n2_tone + mpt_tone) + surge_chug;
+            // Forward intake nacelle broadband suction air + swirling turbulent N1/N2 howl skirts.
+            let n_in_air = self.rng.next_bipolar_f64();
+            let intake_air =
+                0.42 * fan_amp * self.intake_air_bp.process_sample(n_in_air) * self.intake_air_gain;
+            let n_howl = self.rng.next_bipolar_f64();
+            let n1_howl = self.n1_howl_bp.process_sample(n_howl) * self.n1_howl_gain;
+            let n2_howl = self.n2_howl_bp.process_sample(n_howl) * self.n2_howl_gain;
 
-            // 3. Lighthill / Tam jet shear-layer roar + BBSAN + afterburner combustion roar.
+            let intake_layer = fan_amp
+                * surge_tone_amp
+                * (tone_shear_am * (n1_tone + 0.68 * n2_tone + mpt_tone) + n1_howl + n2_howl)
+                + intake_air
+                + surge_chug;
+
+            // 3. Seamless 4-band Tam/Lighthill jet shear-layer roar + BBSAN + afterburner roar.
             let n_rumble = self.rng.next_bipolar_f64();
             self.rumble_state = flush_denormal_f64(
-                rumble_c * self.rumble_state + one_minus_rumble * n_rumble * 3.0,
+                rumble_c * self.rumble_state + one_minus_rumble * n_rumble * 3.5,
             );
-            let plume_mod = clamp(1.0 + 0.25 * self.rumble_state, 0.55, 1.65);
+            let n_billow = self.rng.next_bipolar_f64();
+            self.billow_state = flush_denormal_f64(
+                billow_c * self.billow_state + one_minus_billow * n_billow * 5.0,
+            );
+            let plume_mod = clamp(
+                1.0 + 0.24 * self.rumble_state + 0.28 * self.billow_state,
+                0.45,
+                1.80,
+            );
 
             // Lighthill velocity-Mach pressure law (M^3 subsonic, bounded smoothly above M > 1.5).
             let m_jet = exhaust_mach;
-            let jet_scale = 5.6 * (m_jet * m_jet * m_jet) / sqrt(1.0 + pow(m_jet / 1.45, 5.0));
+            let jet_scale = 7.4 * (m_jet * m_jet * m_jet) / sqrt(1.0 + pow(m_jet / 1.45, 5.0));
+
+            let n_sub = self.rng.next_bipolar_f64();
+            let jet_sub = self.jet_sub_lp.process_sample(n_sub) * self.jet_sub_gain;
 
             let n_low = self.rng.next_bipolar_f64();
             let jet_low = self
                 .jet_low_hp
                 .process_sample(self.jet_low_lp.process_sample(n_low))
                 * self.jet_low_gain;
+
+            let n_mid = self.rng.next_bipolar_f64();
+            let jet_mid = self.jet_mid_bp.process_sample(n_mid) * self.jet_mid_gain;
 
             let n_fine = self.rng.next_bipolar_f64();
             let jet_fine = self.jet_fine_bp.process_sample(n_fine) * self.jet_fine_gain;
@@ -738,6 +863,10 @@ impl DspNode for TurbineSpool {
                 0.0
             };
 
+            let raw_jet = 0.72 * jet_sub + jet_low + jet_mid + jet_fine + bbsan;
+            // Gentle tearing pressure-wave saturation gives real roaring jet texture.
+            let shaped_jet = tanh(0.85 * raw_jet) / 0.85;
+
             let afterburner = if ab_mix > 1.0e-6 {
                 let n_ab_sub = self.rng.next_bipolar_f64();
                 let ab_sub = self.ab_sub_lp.process_sample(n_ab_sub) * self.ab_sub_gain;
@@ -746,19 +875,19 @@ impl DspNode for TurbineSpool {
                 // Asymmetric flame-front combustion crackle saturation.
                 let ab_crackle = tanh(2.4 * ab_c_raw + 0.35) - tanh(0.35);
                 let ab_flow = clamp(0.45 + 0.90 * m_jet, 0.35, 2.2);
-                ab_mix * ab_flow * 6.5 * (ab_sub * plume_mod + 0.55 * ab_crackle)
+                ab_mix * ab_flow * 9.5 * (ab_sub * plume_mod + 0.55 * ab_crackle)
             } else {
                 let _ = self.ab_sub_lp.process_sample(0.0);
                 let _ = self.ab_crackle_bp.process_sample(0.0);
                 0.0
             };
 
-            let aft_layer = jet_scale * plume_mod * (jet_low + jet_fine + bbsan) + afterburner;
+            let aft_layer = jet_scale * plume_mod * shaped_jet + afterburner;
 
             // 4. Observer polar directivity crossfade (0 deg = intake, 180 deg = aft exhaust).
             let cos_obs = cos(clamp(obs_angle, 0.0, 180.0) * (PI / 180.0));
-            let intake_dir = 0.06 + 0.94 * pow(0.5 * (1.0 + cos_obs), 1.45);
-            let aft_dir = 0.10 + 1.20 * pow(0.5 * (1.0 - cos_obs), 1.20);
+            let intake_dir = 0.05 + 0.95 * pow(0.5 * (1.0 + cos_obs), 1.55);
+            let aft_dir = 0.07 + 1.35 * pow(0.5 * (1.0 - cos_obs), 1.25);
 
             let total_pa = size_amp_scale * (intake_dir * intake_layer + aft_dir * aft_layer);
             *out_sample = flush_denormal_f64(total_pa) as f32;

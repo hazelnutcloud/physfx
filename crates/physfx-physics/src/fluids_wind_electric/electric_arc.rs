@@ -209,9 +209,9 @@ pub static ELECTRIC_ARC_DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 const fn upsample_delay_substeps(factor: OversampleFactor) -> u64 {
     match factor {
         OversampleFactor::X1 => 0,
-        OversampleFactor::X2 => 15,
-        OversampleFactor::X4 => 45,
-        OversampleFactor::X8 => 105,
+        OversampleFactor::X2 => 47,
+        OversampleFactor::X4 => 109,
+        OversampleFactor::X8 => 233,
     }
 }
 
@@ -295,10 +295,11 @@ struct ElectricArcCore {
     next_pulse_threshold: f64,
     ac_polarity_pos: bool,
     hum_phase: f64,
-    // Ionized plasma channel envelope & hiss filter
+    // Ionized plasma channel envelope & dual-band hiss/crackle filters
     plasma_env: f64,
     plasma_decay_coeff: f64,
     hiss_bp: ZdfSvf,
+    hiss_mid_bp: ZdfSvf,
     hiss_lp: ZdfSvf,
     // Parameter smoothers at substep rate
     rate_sm: OnePoleSmoother,
@@ -325,6 +326,7 @@ impl ElectricArcCore {
             plasma_env: 0.0,
             plasma_decay_coeff: 0.999,
             hiss_bp: ZdfSvf::new(),
+            hiss_mid_bp: ZdfSvf::new(),
             hiss_lp: ZdfSvf::new(),
             rate_sm: OnePoleSmoother::new(120.0, 5.0, sr),
             hum_mix_sm: OnePoleSmoother::new(0.25, 5.0, sr),
@@ -336,27 +338,35 @@ impl ElectricArcCore {
         let dt_sub = self.substep_rate.inv_f64();
         let sr_base = self.base_rate.as_f64();
 
-        // Larger gaps and higher voltages cool slightly slower -> longer plasma hiss tail.
+        // Larger gaps and higher voltages cool slightly slower -> fuller plasma sizzle tail
+        // while staying bounded <= 95 ms so SingleBolt decays cleanly before 416 ms.
         let gap_ratio = clamp(params.gap_mm / 15.0, 0.05, 100.0);
         let volt_ratio = clamp(params.voltage_kv / 30.0, 0.05, 100.0);
         let decay_s = clamp(
-            0.025 * pow(gap_ratio, 0.25) * pow(volt_ratio, 0.12),
-            0.008,
-            0.25,
+            0.028 * pow(gap_ratio, 0.22) * pow(volt_ratio, 0.10),
+            0.009,
+            0.095,
         );
         self.plasma_decay_coeff = exp(-dt_sub / decay_s);
 
-        // Ionized plasma hiss bandpass center shifts slightly lower for huge gaps, brighter for high kV.
+        // Dual-band ionized plasma hiss + warm mid-band air-channel crackle.
         let hiss_fc = clamp(
-            4_200.0 * pow(volt_ratio, 0.12) / pow(gap_ratio, 0.14),
-            1_200.0,
-            sr_base * 0.36,
+            3_600.0 * pow(volt_ratio, 0.10) / pow(gap_ratio, 0.14),
+            1_100.0,
+            sr_base * 0.34,
+        );
+        let mid_fc = clamp(
+            1_150.0 * pow(volt_ratio, 0.08) / pow(gap_ratio, 0.16),
+            350.0,
+            sr_base * 0.22,
         );
         self.hiss_bp
-            .set_params(SvfMode::BandPass, hiss_fc, 1.3, 0.0, self.substep_rate);
+            .set_params(SvfMode::BandPass, hiss_fc, 1.1, 0.0, self.substep_rate);
+        self.hiss_mid_bp
+            .set_params(SvfMode::BandPass, mid_fc, 1.0, 0.0, self.substep_rate);
         self.hiss_lp.set_params(
             SvfMode::LowPass,
-            (sr_base * 0.24).min(9_500.0),
+            (sr_base * 0.22).min(8_800.0),
             0.707,
             0.0,
             self.substep_rate,
@@ -471,17 +481,24 @@ impl ElectricArcCore {
                     self.pending[idx].active = false;
                     self.spawn_snap(trig.velocity, params, true, 0.0);
 
-                    // For main SingleBolt strokes with lower stability, schedule 1..2 dart-leader re-strikes.
+                    // For main SingleBolt strokes with lower stability, schedule 2..4 jagged
+                    // dart-leader / branch re-strikes spanning ~4..55 ms (ferocious plasma tear).
                     if !trig.is_restrike
                         && self.arc_mode == ArcMode::SingleBolt
                         && params.stability < 0.95
                     {
-                        let restrike_count = if params.stability < 0.45 { 2 } else { 1 };
+                        let restrike_count = if params.stability < 0.35 {
+                            4
+                        } else if params.stability < 0.65 {
+                            3
+                        } else {
+                            2
+                        };
                         let mut accum_s = 0.0;
                         for r in 0..restrike_count {
-                            accum_s += self.rng.next_range_f64(0.004, 0.016);
+                            accum_s += self.rng.next_range_f64(0.004, 0.017);
                             let delay_sub = (accum_s * self.substep_rate.as_f64()) as u64;
-                            let r_vel = trig.velocity * (0.55 - 0.15 * (r as f64));
+                            let r_vel = trig.velocity * (0.68 - 0.12 * (r as f64)).max(0.22);
                             self.schedule_trigger(delay_sub.max(1), r_vel, true);
                         }
                     }
@@ -538,21 +555,21 @@ impl ElectricArcCore {
         let drive = 0.8 + 0.9 * clamp(pow(params.voltage_kv / 30.0, 0.25), 0.3, 2.5);
         let snap_shaped = tanh(drive * snap_sum) / tanh(drive);
 
-        // 4. Ionized broadband plasma hiss gated by decaying plasma envelope.
+        // 4. Dual-band ionized plasma hiss + mid-channel sizzle gated by decaying plasma envelope.
         let hiss = if self.plasma_env > 1.0e-12 {
             let white = self.rng.next_bipolar_f64();
-            let filtered = self
-                .hiss_lp
-                .process_sample(self.hiss_bp.process_sample(white));
+            let hi = self.hiss_bp.process_sample(white);
+            let mid = self.hiss_mid_bp.process_sample(white);
+            let filtered = self.hiss_lp.process_sample(0.75 * hi + 0.55 * mid);
             // Compensate SVF bandwidth so hiss amplitude stays consistent across oversample factors.
             let os_norm = sqrt(self.factor.factor() as f64);
             // Smoothly tames broadband plasma sputter when stability approaches 1.0.
-            let hiss_scale = lerp(0.26, 0.01, params.stability);
+            let hiss_scale = lerp(0.32, 0.006, params.stability);
             filtered * hiss_scale * os_norm * self.plasma_env
         } else {
-            let _ = self
-                .hiss_lp
-                .process_sample(self.hiss_bp.process_sample(0.0));
+            let _ = self.hiss_bp.process_sample(0.0);
+            let _ = self.hiss_mid_bp.process_sample(0.0);
+            let _ = self.hiss_lp.process_sample(0.0);
             0.0
         };
         self.plasma_env = flush_denormal_f64(self.plasma_env * self.plasma_decay_coeff);
@@ -683,6 +700,7 @@ impl DspNode for ElectricArc {
         self.core.hum_phase = 0.0;
         self.core.plasma_env = 0.0;
         self.core.hiss_bp.reset();
+        self.core.hiss_mid_bp.reset();
         self.core.hiss_lp.reset();
         self.core.rate_sm.reset(self.params.pulse_rate_hz);
         self.core.hum_mix_sm.reset(self.params.hum_mix);

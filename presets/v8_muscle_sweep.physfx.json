@@ -30,13 +30,13 @@
       "description": "Crankshaft rotational speed swept across idle, redline acceleration, and deceleration"
     },
     "throttle": {
-      "default": 0.15,
+      "default": 0.18,
       "min": 0.0,
       "max": 1.0,
       "description": "Throttle plate opening ramped to wide-open throttle during pull and snapped shut for overrun pops"
     },
     "muffler_damping": {
-      "default": 0.38,
+      "default": 0.32,
       "min": 0.05,
       "max": 1.0,
       "description": "Acoustic damping across the dual cascaded Helmholtz muffler chambers"
@@ -79,7 +79,7 @@
       "points": [
         {
           "time_s": 0.0,
-          "value": 0.15,
+          "value": 0.18,
           "curve": "smoothstep"
         },
         {
@@ -94,12 +94,12 @@
         },
         {
           "time_s": 2.15,
-          "value": 0.05,
+          "value": 0.04,
           "curve": "linear"
         },
         {
           "time_s": 3.6,
-          "value": 0.05,
+          "value": 0.04,
           "curve": "linear"
         }
       ]
@@ -133,8 +133,8 @@
           0.60
         ],
         "muffler_volumes_l": [
-          6.5,
-          11.0
+          5.5,
+          9.5
         ],
         "oversample_factor": 4
       },
@@ -144,8 +144,8 @@
         "load": "0.18 + 0.72 * macros.throttle",
         "exhaust_temp_k": "720.0 + 0.04 * macros.rpm + 160.0 * macros.throttle",
         "muffler_damping": "macros.muffler_damping",
-        "intake_mix": 0.34,
-        "mech_mix": 0.22,
+        "intake_mix": 0.36,
+        "mech_mix": 0.14,
         "overrun_pops": "macros.overrun_pops"
       }
     },
@@ -180,8 +180,8 @@
       },
       "params": {
         "mic_sensitivity_spl_db": 122.0,
-        "mic_overload": 0.2,
-        "transient_attack": 0.15,
+        "mic_overload": 0.22,
+        "transient_attack": 0.12,
         "sub_punch_db": 0.0,
         "true_peak_dbtp": -1.0
       }
@@ -196,7 +196,7 @@
     {
       "from": "pan.out",
       "to": "outdoor_space.in",
-      "gain_db": -8.0
+      "gain_db": -7.5
     },
     {
       "from": "pan.out",
@@ -206,7 +206,7 @@
     {
       "from": "outdoor_space.out",
       "to": "master.in",
-      "gain_db": -10.0
+      "gain_db": -9.5
     }
   ],
   "outputs": {

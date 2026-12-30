@@ -965,18 +965,20 @@ fn batch_e2e_variations_stems_manifest_determinism_and_error_codes() {
 #[test]
 fn analyze_reference_self_cross_sr_and_distance_comparison_with_plots() {
     let tmp = TempDir::new("analyze_ref");
-    let rifle_path = repo_root().join("presets/assault_rifle_556_downrange.physfx.json");
-    let rifle_str = rifle_path.to_string_lossy().into_owned();
 
-    // Render target at 10 m and 100 m (48 kHz).
-    let wav_10m = tmp.child("rifle_10m.wav");
-    let wav_100m = tmp.child("rifle_100m.wav");
+    // Render target at 10 m and 100 m (48 kHz) using `explosion_artillery`, where both the
+    // blast shockwave and fireball turbulence propagate through `AtmosphericPropagation` at
+    // `listener_distance_m` (avoiding a confounding unattenuated 4 m local bullet crack).
+    let artillery_path = repo_root().join("presets/explosion_artillery.physfx.json");
+    let artillery_str = artillery_path.to_string_lossy().into_owned();
+    let wav_10m = tmp.child("artillery_10m.wav");
+    let wav_100m = tmp.child("artillery_100m.wav");
     let wav_10m_str = wav_10m.to_string_lossy().into_owned();
     let wav_100m_str = wav_100m.to_string_lossy().into_owned();
 
     let render_10m = run_cli(&[
         "render",
-        &rifle_str,
+        &artillery_str,
         "-o",
         &wav_10m_str,
         "--set",
@@ -984,14 +986,14 @@ fn analyze_reference_self_cross_sr_and_distance_comparison_with_plots() {
         "--analyze",
         "--json",
     ]);
-    assert_exit_code(&render_10m, 0, "render rifle 10m");
+    assert_exit_code(&render_10m, 0, "render artillery 10m");
     let tel_10m: TelemetryReport =
-        serde_json::from_value(parse_stdout_json(&render_10m, "render rifle 10m"))
+        serde_json::from_value(parse_stdout_json(&render_10m, "render artillery 10m"))
             .expect("tel 10m");
 
     let render_100m = run_cli(&[
         "render",
-        &rifle_str,
+        &artillery_str,
         "-o",
         &wav_100m_str,
         "--set",
@@ -999,9 +1001,9 @@ fn analyze_reference_self_cross_sr_and_distance_comparison_with_plots() {
         "--analyze",
         "--json",
     ]);
-    assert_exit_code(&render_100m, 0, "render rifle 100m");
+    assert_exit_code(&render_100m, 0, "render artillery 100m");
     let tel_100m: TelemetryReport =
-        serde_json::from_value(parse_stdout_json(&render_100m, "render rifle 100m"))
+        serde_json::from_value(parse_stdout_json(&render_100m, "render artillery 100m"))
             .expect("tel 100m");
 
     // 1. Self-comparison: MR-STFT, Log-Mel, Envelope L1 all < 1e-6 + decodable 3-panel diff PNG.
@@ -1059,8 +1061,8 @@ fn analyze_reference_self_cross_sr_and_distance_comparison_with_plots() {
 
     // 3. Cross-sample-rate comparison: 44.1 kHz reference vs 48 kHz target via automatic rubato SRC.
     let mut patch_44k1: Value =
-        serde_json::from_slice(&std::fs::read(&rifle_path).expect("read rifle json"))
-            .expect("parse rifle json");
+        serde_json::from_slice(&std::fs::read(&artillery_path).expect("read artillery json"))
+            .expect("parse artillery json");
     patch_44k1["render"]["sample_rate"] = serde_json::json!(44100);
     let patch_44k1_bytes = serde_json::to_vec(&patch_44k1).expect("serialize 44.1k patch");
 

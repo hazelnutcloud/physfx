@@ -3,18 +3,18 @@
   "meta": {
     "name": "explosion_artillery",
     "category": "weapon.explosion",
-    "description": "Artillery detonation combining TNT-yield FriedlanderBlast shockwave, Ffowcs Williams FireballTurbulence crackle and thermal rumble, AtmosphericPropagation, OutdoorTerrain reflections, and GameFeelMaster"
+    "description": "Heavy artillery detonation combining TNT-yield FriedlanderBlast shockwave slam, roaring FireballTurbulence with Ffowcs Williams crackle, AtmosphericPropagation, mountain valley reflections, and GameFeelMaster"
   },
   "render": {
     "sample_rate": 48000,
     "channels": 2,
     "bit_depth": "pcm24",
-    "duration_s": 2.4,
+    "duration_s": 2.8,
     "seed": 15501,
     "post_process": {
       "trim_leading_silence": false,
       "auto_trim_tail_db": -72.0,
-      "tail_fade_out_ms": 20.0,
+      "tail_fade_out_ms": 25.0,
       "normalize": {
         "mode": "momentary_max_lufs",
         "target_lufs": -14.0,
@@ -47,7 +47,7 @@
       "default": 0.75,
       "min": 0.0,
       "max": 1.0,
-      "description": "Cinematic pitch-swept sub-harmonic punch intensity"
+      "description": "Cinematic acoustic chest-thump punch intensity"
     }
   },
   "variations": {
@@ -78,7 +78,7 @@
     },
     {
       "id": "fireball_ignition",
-      "time_s": 0.006,
+      "time_s": 0.007,
       "target": "fireball",
       "velocity": 1.0
     }
@@ -91,10 +91,11 @@
       },
       "params": {
         "yield_kg": "macros.yield_kg",
-        "source_ref_m": 10.0,
-        "rise_time_us": 65.0,
+        "source_ref_m": 8.5,
+        "rise_time_us": 45.0,
         "azimuth_deg": 0.0,
-        "weak_shock_broadening": 0.35
+        "weak_shock_broadening": 0.25,
+        "gas_turbulence": 1.15
       }
     },
     "fireball": {
@@ -103,12 +104,12 @@
         "band_count": 6
       },
       "params": {
-        "gas_temp_k": 2600.0,
-        "expansion_rate": 1.4,
-        "crackle_density": "260.0 * macros.crackle_intensity",
-        "crackle_skewness": 0.85,
-        "rumble_decay_s": 1.5,
-        "pressure_scale_pa": 8000.0
+        "gas_temp_k": 2150.0,
+        "expansion_rate": 1.35,
+        "crackle_density": "140.0 * macros.crackle_intensity",
+        "crackle_skewness": 0.82,
+        "rumble_decay_s": 1.85,
+        "pressure_scale_pa": 14000.0
       }
     },
     "air": {
@@ -133,9 +134,9 @@
         "terrain_preset": "mountain"
       },
       "params": {
-        "wall_absorption": 0.3,
-        "rt60_s": 1.75,
-        "early_mix": 0.45,
+        "wall_absorption": 0.28,
+        "rt60_s": 2.1,
+        "early_mix": 0.5,
         "wet_mix": 1.0
       }
     },
@@ -146,13 +147,13 @@
         "lookahead_ms": 2.0
       },
       "params": {
-        "mic_sensitivity_spl_db": 156.0,
-        "mic_overload": 0.5,
+        "mic_sensitivity_spl_db": 144.0,
+        "mic_overload": 0.62,
         "transient_attack": 0.35,
-        "sub_punch_db": "8.0 * macros.sub_punch",
-        "sub_start_hz": 82.0,
-        "sub_end_hz": 30.0,
-        "sub_decay_ms": 180.0,
+        "sub_punch_db": "6.5 * macros.sub_punch",
+        "sub_start_hz": 74.0,
+        "sub_end_hz": 28.0,
+        "sub_decay_ms": 165.0,
         "true_peak_dbtp": -1.0
       }
     }
@@ -161,17 +162,17 @@
     {
       "from": "blast.out",
       "to": "air.in",
-      "gain_db": 0.0
+      "gain_db": 1.5
     },
     {
       "from": "fireball.out",
       "to": "air.in",
-      "gain_db": 0.0
+      "gain_db": 2.5
     },
     {
       "from": "air.out",
       "to": "outdoor_space.in",
-      "gain_db": -4.0
+      "gain_db": -2.5
     },
     {
       "from": "air.out",
@@ -181,7 +182,7 @@
     {
       "from": "outdoor_space.out",
       "to": "master.in",
-      "gain_db": -6.0
+      "gain_db": -4.5
     }
   ],
   "outputs": {

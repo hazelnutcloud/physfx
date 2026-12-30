@@ -467,8 +467,12 @@ struct CylinderRunner {
     prev_phi_deg: f64,
     /// Previous wrapped angle from intake angle (for valve-event clicks).
     prev_intake_phi_deg: f64,
-    /// Deterministic per-cycle combustion energy jitter factor (~0.95..1.05).
+    /// Deterministic per-cycle combustion energy jitter factor (~0.90..1.10).
     cycle_jitter: f64,
+    /// Subtle per-cycle EVO timing micro-jitter in crank degrees.
+    evo_jitter_deg: f64,
+    /// Remaining cylinder blowdown pressure state (decays smoothly as exhaust valve opens).
+    blowdown_pressure: f64,
 }
 
 impl CylinderRunner {
@@ -509,6 +513,8 @@ impl CylinderRunner {
             prev_phi_deg: init_phi,
             prev_intake_phi_deg: init_intake_phi,
             cycle_jitter: 1.0,
+            evo_jitter_deg: 0.0,
+            blowdown_pressure: 0.0,
         }
     }
 
@@ -527,6 +533,8 @@ impl CylinderRunner {
             cycle_deg - self.intake_angle_deg
         };
         self.cycle_jitter = 1.0;
+        self.evo_jitter_deg = 0.0;
+        self.blowdown_pressure = 0.0;
     }
 }
 
@@ -568,14 +576,14 @@ impl MufflerChamber {
             .set_params(SvfMode::Peak, f_h, dip_q, dip_db, sub_sr);
 
         // Passive Butterworth expansion/packing lowpass scaling with c_gas / sqrt(V) and
-        // exponential acoustic damping: progressively tames harsh >1.5 kHz exhaust bark while
-        // keeping deep low-end rumble intact.
+        // exponential acoustic damping: preserves throaty 200..1400 Hz exhaust growl while
+        // rolling off harsh upper buzz cleanly as muffler_damping rises.
         let vol_scale = sqrt(self.volume_l);
-        let damp_factor = 2.8 * pow(0.15, muffler_damping);
+        let damp_factor = 2.25 * pow(0.15, muffler_damping);
         let f_lp = clamp(
-            (c_gas * 6.5 / vol_scale) * damp_factor,
-            260.0,
-            nyq_safe * 0.90,
+            (c_gas * 6.0 / vol_scale) * damp_factor,
+            240.0,
+            nyq_safe * 0.88,
         );
         self.expansion_lp
             .set_params(SvfMode::LowPass, f_lp, 0.707, 0.0, sub_sr);
@@ -612,6 +620,17 @@ struct PistonEngineCore {
     tail_rad_alpha: f64,
     // Passive straight-pipe fallback high-frequency ceiling + gentle DC blocker
     straight_pipe_lp: ZdfSvf,
+    // Deep engine-block & chassis/exhaust body resonance filters (~95..220 Hz chest muscle)
+    block_lp1: f64,
+    block_lp2: f64,
+    block_lp_alpha: f64,
+    rush_bp: ZdfSvf,
+    rush_gain: f64,
+    body_bp: ZdfSvf,
+    exhaust_warm_lp: ZdfSvf,
+    // Subtle slow thermal wave-speed drift (keeps waveguide comb alive without breaking loops)
+    thermal_drift: f64,
+    thermal_drift_coeff: f64,
     dc_x1: f64,
     dc_y1: f64,
     dc_r: f64,
@@ -630,15 +649,19 @@ struct PistonEngineCore {
     mech_mode2_bp: ZdfSvf,
     mech_rustle_hp: ZdfSvf,
     gear_phase: f64,
-    // Off-throttle overrun afterfire detector & active pop pulse state
+    // Off-throttle overrun afterfire detector & realistic clustered crackle+whump pop state
     fuel_film: f64,
     prev_throttle: f64,
     throttle_drop_env: f64,
     pop_countdown_s: f64,
+    pop_cluster_rem: u8,
     pop_active: bool,
     pop_age_s: f64,
     pop_dur_s: f64,
     pop_amp_pa: f64,
+    pop_whump_hz: f64,
+    pop_crack_bp: ZdfSvf,
+    pop_duck_env: f64,
     // Substep-rate parameter smoothers
     rpm_sm: OnePoleSmoother,
     throttle_sm: OnePoleSmoother,
@@ -674,6 +697,15 @@ impl PistonEngineCore {
             tail_rad_state: 0.0,
             tail_rad_alpha: 0.15,
             straight_pipe_lp: ZdfSvf::new(),
+            block_lp1: 0.0,
+            block_lp2: 0.0,
+            block_lp_alpha: 0.01,
+            rush_bp: ZdfSvf::new(),
+            rush_gain: 0.0,
+            body_bp: ZdfSvf::new(),
+            exhaust_warm_lp: ZdfSvf::new(),
+            thermal_drift: 0.0,
+            thermal_drift_coeff: 0.9999,
             dc_x1: 0.0,
             dc_y1: 0.0,
             dc_r: 0.9999,
@@ -692,10 +724,14 @@ impl PistonEngineCore {
             prev_throttle: params.throttle,
             throttle_drop_env: 0.0,
             pop_countdown_s: 0.02,
+            pop_cluster_rem: 0,
             pop_active: false,
             pop_age_s: 0.0,
-            pop_dur_s: 0.003,
+            pop_dur_s: 0.014,
             pop_amp_pa: 0.0,
+            pop_whump_hz: 95.0,
+            pop_crack_bp: ZdfSvf::new(),
+            pop_duck_env: 0.0,
             rpm_sm: OnePoleSmoother::new(params.rpm, 6.0, sub_sr),
             throttle_sm: OnePoleSmoother::new(params.throttle, 5.0, sub_sr),
             load_sm: OnePoleSmoother::new(params.load, 6.0, sub_sr),
@@ -793,10 +829,12 @@ impl PistonEngineCore {
         self.col_fwd = DelayLine64::new(max_col_d);
         self.col_bwd = DelayLine64::new(max_col_d);
 
-        // Passive thermo-viscous cylinder-end lowpass (~4.6 kHz) & gentle 1.5 Hz DC blocker.
+        // Passive thermo-viscous cylinder-end lowpass (~4.2 kHz) & gentle 1.5 Hz DC blocker.
         let dt_sub = sub_sr.inv_f64();
-        let cyl_fc = clamp(4_600.0, 400.0, sr_sub_f * 0.30);
+        let cyl_fc = clamp(4_200.0, 400.0, sr_sub_f * 0.28);
         self.cyl_lp_alpha = clamp(1.0 - exp(-TAU * cyl_fc * dt_sub), 0.01, 0.95);
+        self.block_lp_alpha = clamp(1.0 - exp(-TAU * 135.0 * dt_sub), 0.0005, 0.5);
+        self.thermal_drift_coeff = exp(-TAU * 0.35 * dt_sub);
         self.dc_r = clamp(exp(-TAU * 1.5 * dt_sub), 0.99, 0.99999);
 
         // Pre-allocate cascaded Helmholtz muffler chambers (0..=4).
@@ -830,6 +868,12 @@ impl PistonEngineCore {
         self.col_fwd.reset();
         self.col_bwd.reset();
         self.tail_rad_state = 0.0;
+        self.block_lp1 = 0.0;
+        self.block_lp2 = 0.0;
+        self.rush_bp.reset();
+        self.body_bp.reset();
+        self.exhaust_warm_lp.reset();
+        self.thermal_drift = 0.0;
         self.dc_x1 = 0.0;
         self.dc_y1 = 0.0;
         self.straight_pipe_lp.reset();
@@ -849,10 +893,14 @@ impl PistonEngineCore {
         self.prev_throttle = params.throttle;
         self.throttle_drop_env = 0.0;
         self.pop_countdown_s = 0.02;
+        self.pop_cluster_rem = 0;
         self.pop_active = false;
         self.pop_age_s = 0.0;
-        self.pop_dur_s = 0.003;
+        self.pop_dur_s = 0.014;
         self.pop_amp_pa = 0.0;
+        self.pop_whump_hz = 95.0;
+        self.pop_crack_bp.reset();
+        self.pop_duck_env = 0.0;
 
         self.rpm_sm.reset(params.rpm);
         self.throttle_sm.reset(params.throttle);
@@ -901,25 +949,56 @@ impl PistonEngineCore {
 
         // Mild tailpipe exit damping used when muffler_volumes_l is empty (straight pipe).
         let f_straight = clamp(
-            lerp(11_000.0, 2_200.0, muffler_damping),
+            lerp(10_500.0, 2_000.0, muffler_damping),
             600.0,
             nyq_safe * 0.92,
         );
         self.straight_pipe_lp
             .set_params(SvfMode::LowPass, f_straight, 0.707, 0.0, sub_sr);
 
-        // Ambient-air Helmholtz intake plenum resonance + throttle-body broadband hiss.
+        // Warm exhaust body/tailpipe resonance (~120..260 Hz scaling with displacement & c_gas) and
+        // smooth open-air radiation rolloff to prevent nasal chainsaw buzz.
+        let disp_body = clamp(pow(5_000.0 / self.displacement_cc, 0.28), 0.55, 1.9);
+        let temp_scale = c_gas / 570.0;
+        let rush_fc = clamp(720.0 * temp_scale, 320.0, nyq_safe * 0.45);
+        self.rush_bp
+            .set_params(SvfMode::BandPass, rush_fc, 0.85, 0.0, sub_sr);
+        let bw_rush = sqrt(clamp(rush_fc * 0.85 / sr, 1.0e-5, 10.0));
+        self.rush_gain = 0.09 / bw_rush.max(1.0e-3);
+        self.body_bp.set_params(
+            SvfMode::BandPass,
+            clamp(245.0 * disp_body * temp_scale, 110.0, 520.0),
+            0.85,
+            0.0,
+            sub_sr,
+        );
+        let warm_fc = clamp(
+            lerp(5_800.0, 1_550.0, muffler_damping) * temp_scale,
+            800.0,
+            nyq_safe * 0.88,
+        );
+        self.exhaust_warm_lp
+            .set_params(SvfMode::LowPass, warm_fc, 0.707, 0.0, sub_sr);
+        self.pop_crack_bp.set_params(
+            SvfMode::BandPass,
+            clamp(1_150.0 * disp_body, 450.0, 2_600.0),
+            0.95,
+            0.0,
+            sub_sr,
+        );
+
+        // Ambient-air Helmholtz intake plenum resonance + smooth throttle-body airflow roar.
         let size_scale = pow(5_000.0 / self.displacement_cc, 0.35);
         let f_plenum = clamp(
-            235.0 * size_scale * (0.82 + 0.34 * throttle),
-            85.0,
+            215.0 * size_scale * (0.80 + 0.38 * throttle),
+            80.0,
             nyq_safe * 0.45,
         );
         self.intake_plenum_bp
-            .set_params(SvfMode::BandPass, f_plenum, 2.2, 0.0, sub_sr);
+            .set_params(SvfMode::BandPass, f_plenum, 1.9, 0.0, sub_sr);
         self.intake_plenum_lp.set_params(
             SvfMode::LowPass,
-            clamp(f_plenum * 3.2, 300.0, nyq_safe * 0.75),
+            clamp(f_plenum * 3.0, 280.0, nyq_safe * 0.70),
             0.707,
             0.0,
             sub_sr,
@@ -927,28 +1006,28 @@ impl PistonEngineCore {
 
         let rpm_norm = clamp((rpm - 400.0) / 10_000.0, 0.0, 1.5);
         let f_hiss = clamp(
-            (1_900.0 + 1_400.0 * throttle + 900.0 * rpm_norm) * clamp(size_scale, 0.6, 1.6),
-            900.0,
-            nyq_safe * 0.85,
+            (1_350.0 + 1_100.0 * throttle + 850.0 * rpm_norm) * clamp(size_scale, 0.6, 1.6),
+            700.0,
+            nyq_safe * 0.75,
         );
-        let q_hiss = 1.25;
+        let q_hiss = 1.05;
         self.intake_hiss_bp
             .set_params(SvfMode::BandPass, f_hiss, q_hiss, 0.0, sub_sr);
         let bw_hiss = sqrt(clamp(f_hiss * q_hiss / sr, 1.0e-5, 10.0));
-        self.intake_hiss_gain = 0.42 / bw_hiss.max(1.0e-3);
+        self.intake_hiss_gain = 0.20 / bw_hiss.max(1.0e-3);
 
-        // Valvetrain / engine-block metallic cam & tappet resonant modes.
+        // Valvetrain / engine-block metallic cam & tappet resonant modes (warmed & tamed).
         let mech_size = clamp(pow(5_000.0 / self.displacement_cc, 0.20), 0.65, 1.6);
-        let f_m1 = clamp(2_350.0 * mech_size, 900.0, nyq_safe * 0.70);
-        let f_m2 = clamp(5_100.0 * mech_size, 1_800.0, nyq_safe * 0.88);
+        let f_m1 = clamp(1_950.0 * mech_size, 850.0, nyq_safe * 0.65);
+        let f_m2 = clamp(3_600.0 * mech_size, 1_500.0, nyq_safe * 0.80);
         self.mech_mode1_bp
-            .set_params(SvfMode::BandPass, f_m1, 4.5, 0.0, sub_sr);
+            .set_params(SvfMode::BandPass, f_m1, 3.8, 0.0, sub_sr);
         self.mech_mode2_bp
-            .set_params(SvfMode::BandPass, f_m2, 5.2, 0.0, sub_sr);
+            .set_params(SvfMode::BandPass, f_m2, 4.2, 0.0, sub_sr);
         self.mech_rustle_hp.set_params(
-            SvfMode::HighPass,
-            clamp(3_200.0, 1_000.0, nyq_safe * 0.80),
-            0.707,
+            SvfMode::BandPass,
+            clamp(2_800.0 * mech_size, 1_200.0, nyq_safe * 0.75),
+            0.95,
             0.0,
             sub_sr,
         );
@@ -1099,7 +1178,15 @@ impl PistonEngineCore {
         }
         self.substep_counter = self.substep_counter.wrapping_add(1);
 
-        let c_gas = exhaust_speed_of_sound_mps(temp_k);
+        let c_gas_nom = exhaust_speed_of_sound_mps(temp_k);
+        // Subtle slow hot-gas thermal speed-of-sound wander (~+-0.3%) keeps waveguide resonances
+        // organic and alive without perturbing PeriodicSource loop coherence.
+        let td_in = self.rng.next_bipolar_f64();
+        self.thermal_drift = flush_denormal_f64(
+            self.thermal_drift_coeff * self.thermal_drift
+                + (1.0 - self.thermal_drift_coeff) * td_in * 4.0,
+        );
+        let c_gas = c_gas_nom * clamp(1.0 + 0.003 * self.thermal_drift, 0.995, 1.005);
         let sr_over_c = sr_sub / c_gas;
         let cycle_deg = self.cycle_deg;
         let n_cyl = self.runners.len();
@@ -1110,38 +1197,44 @@ impl PistonEngineCore {
         let disp_scale = pow(v_cyl_cc / 625.0, 0.50);
         let cyl_norm = 1.0 / sqrt(n_cyl_f * 0.25);
 
-        // Combustion drive increases strongly with throttle & load; idle maintains realistic pumping.
-        let comb_drive = 0.24 + 0.95 * throttle + 0.72 * load + 0.45 * throttle * load;
+        // Combustion drive increases strongly with throttle & load; idle maintains realistic lope.
+        let comb_drive = 0.26 + 0.95 * throttle + 0.72 * load + 0.45 * throttle * load;
         let rpm_breath = clamp(0.85 + 0.35 * smoothstep(800.0, 5_500.0, rpm), 0.75, 1.30);
-        let blowdown_base_pa = 14.0 * disp_scale * cyl_norm * comb_drive * rpm_breath;
+        let blowdown_base_pa = 14.5 * disp_scale * cyl_norm * comb_drive * rpm_breath;
 
-        // Blowdown window width in crank degrees (bounded against Nyquist at 20,000 RPM).
+        // Exhaust valve opening (EVO) blowdown window in crank degrees (crisp onset + meaty body).
         let base_win_deg = if self.cycle_strokes == 2 {
-            clamp(0.68 * cycle_deg / n_cyl_f, 36.0, 74.0)
+            clamp(0.64 * cycle_deg / n_cyl_f, 34.0, 74.0)
         } else {
-            clamp(0.75 * cycle_deg / n_cyl_f, 34.0, 72.0)
+            clamp(0.80 * cycle_deg / n_cyl_f, 40.0, 84.0)
         };
-        let min_win_deg = 6.0 * rpm * (3.2 * dt_sub);
+        let min_win_deg = 6.0 * rpm * (3.5 * dt_sub);
         let window_deg = base_win_deg.max(min_win_deg);
         let inv_window_deg = 1.0 / window_deg;
 
-        // Intake stroke window (slightly wider, gentler suction wave).
-        let intake_win_deg = (base_win_deg * 1.15).max(min_win_deg);
+        // Intake stroke window (wider, smooth suction pulse).
+        let intake_win_deg = (base_win_deg * 1.25).max(min_win_deg);
         let inv_intake_win_deg = 1.0 / intake_win_deg;
 
-        // Higher throttle/load sharpens exhaust blowdown skewness and exhaust-port choked-flow
-        // nonlinear steepening (generating harmonics cleanly anti-aliased by 4x oversampling).
-        let wiebe_alpha = lerp(2.1, 4.1, clamp(0.55 * throttle + 0.45 * load, 0.0, 1.0));
-        let port_nl_drive = lerp(0.8, 4.8, clamp(0.6 * throttle + 0.4 * load, 0.0, 1.0));
-        // Natural breathy combustion lope at low idle; tight cycle-to-cycle stability at high RPM.
-        let jitter_depth = lerp(0.055, 0.006, smoothstep(900.0, 6_000.0, rpm));
+        // Higher throttle/load sharpens exhaust blowdown skewness & port choked-flow steepening.
+        let wiebe_alpha = lerp(2.25, 4.15, clamp(0.55 * throttle + 0.45 * load, 0.0, 1.0));
+        let port_nl_drive = lerp(1.15, 4.6, clamp(0.6 * throttle + 0.4 * load, 0.0, 1.0));
+        // Natural breathy combustion lope at low idle; tight cycle-to-cycle stability above idle.
+        let jitter_depth = lerp(0.058, 0.005, smoothstep(750.0, 5_500.0, rpm));
+        let evo_jit_max = lerp(0.80, 0.0, smoothstep(650.0, 1_350.0, rpm));
+        let k_blow = 1.0 - exp(-dt_sub / clamp(9.0 / rpm.max(400.0), 0.0005, 0.010));
+        // Band-limited (~680 Hz * c_gas/c0 bandpass) turbulent hot exhaust gas rush.
+        let rush_white = self.rng.next_bipolar_f64();
+        let rush_norm = self.rush_bp.process_sample(rush_white) * self.rush_gain;
+        let rush_rpm_fade = lerp(1.0, 0.0, smoothstep(3_000.0, 8_500.0, rpm));
 
-        // 1. Read delayed waves arriving at junctions & evaluate cylinder blowdown / intake / valve events.
+        // 1. Read delayed waves arriving at junctions & evaluate EVO blowdown / intake / valve events.
         let mut p_arr_junc = [0.0f64; MAX_CYLINDERS];
         let mut p_arr_cyl = [0.0f64; MAX_CYLINDERS];
         let mut blowdown_pa = [0.0f64; MAX_CYLINDERS];
         let mut r_cyl_arr = [0.80f64; MAX_CYLINDERS];
         let mut junc_num = 0.0f64;
+        let mut block_comb_sum = 0.0f64;
         let mut intake_pulse_sum = 0.0f64;
         let mut valve_impulse_sum = 0.0f64;
 
@@ -1165,25 +1258,39 @@ impl PistonEngineCore {
             if phi < 0.0 {
                 phi += cycle_deg;
             }
-            // Detect start of new firing cycle -> refresh subtle combustion energy jitter & EVO valve tap.
+            // Detect start of new firing cycle -> refresh combustion jitter, EVO timing, and cylinder pressure.
             if phi < runner.prev_phi_deg && phi < 0.25 * cycle_deg {
                 runner.cycle_jitter = 1.0 + jitter_depth * self.rng.next_bipolar_f64();
+                runner.evo_jitter_deg = evo_jit_max * self.rng.next_bipolar_f64();
+                runner.blowdown_pressure = 1.0;
                 valve_impulse_sum += 1.0 + 0.15 * self.rng.next_bipolar_f64();
             }
             runner.prev_phi_deg = phi;
 
-            if phi < window_deg {
-                let u = phi * inv_window_deg;
-                // Smooth C^1-continuous asymmetric blowdown pulse (0 and 0 slope at u=0 and u=1).
+            let phi_eff = phi - runner.evo_jitter_deg;
+            if phi_eff >= 0.0 && phi_eff < window_deg {
+                let u = phi_eff * inv_window_deg;
+                // Smooth exhaust-valve lift envelope (fast ramp open, smooth seating) + blowdown decay.
                 let s = sin(PI * u);
-                let base_pulse = s * s * exp(-wiebe_alpha * u);
-                // Front shock-wave harmonic bite + exhaust-port nonlinear choked-flow steepening.
-                let steep_in = base_pulse * (1.0 + 1.10 * (throttle + load) * sin(TAU * u));
+                let valve_lift = s * s;
+                let blow = runner.blowdown_pressure * valve_lift;
+                runner.blowdown_pressure =
+                    flush_denormal_f64((runner.blowdown_pressure - blow * k_blow).max(0.0));
+
+                // Combined asymmetric EVO blowdown + exhaust-stroke pumping wave + turbulent gas rush.
+                let wiebe = valve_lift * exp(-wiebe_alpha * u);
+                let base_pulse = 0.78 * wiebe + 0.28 * blow;
+                let steep_in = base_pulse * (1.0 + 1.05 * (throttle + load) * sin(TAU * u));
                 let shaped = base_pulse
-                    + 0.55 * tanh(port_nl_drive * steep_in * 3.0) / (1.0 + 0.30 * port_nl_drive);
-                blowdown_pa[i] = blowdown_base_pa * runner.scav_gain * runner.cycle_jitter * shaped;
-                // Exhaust valve open lowers cylinder-end reflection impedance passively (0.60..0.80).
-                r_cyl_arr[i] = lerp(0.80, 0.60, s * s);
+                    + 0.52 * tanh(port_nl_drive * steep_in * 2.9) / (1.0 + 0.30 * port_nl_drive);
+                // Valve-gated band-limited turbulent hot exhaust gas rush gives real throaty rasp without mud.
+                let gas_rush = rush_norm * rush_rpm_fade * valve_lift * (0.32 * blow + 0.05);
+                let cyl_p =
+                    blowdown_base_pa * runner.scav_gain * runner.cycle_jitter * (shaped + gas_rush);
+                blowdown_pa[i] = cyl_p;
+                block_comb_sum += blowdown_base_pa * runner.scav_gain * runner.cycle_jitter * wiebe;
+                // Exhaust valve open lowers cylinder-end reflection impedance passively (0.58..0.80).
+                r_cyl_arr[i] = lerp(0.80, 0.58, valve_lift);
             } else {
                 r_cyl_arr[i] = 0.80;
             }
@@ -1205,7 +1312,7 @@ impl PistonEngineCore {
             }
         }
 
-        // 2. Off-throttle overrun afterfire detector -> stochastic pops injected into collector!
+        // 2. Off-throttle overrun afterfire detector -> realistic clustered burble/pop explosions!
         let throttle_delta = self.prev_throttle - throttle;
         self.prev_throttle = throttle;
         if throttle >= 0.18 {
@@ -1217,7 +1324,7 @@ impl PistonEngineCore {
             let a_decay = exp(-dt_sub / 1.45);
             self.fuel_film = flush_denormal_f64(self.fuel_film * a_decay);
         }
-        let drop_decay = exp(-dt_sub / 0.38);
+        let drop_decay = exp(-dt_sub / 0.42);
         if throttle_delta > 0.0 {
             self.throttle_drop_env = clamp(
                 self.throttle_drop_env * drop_decay + throttle_delta * 6.5,
@@ -1229,10 +1336,10 @@ impl PistonEngineCore {
         }
 
         let rpm_overrun = smoothstep(1_800.0, 4_000.0, rpm);
-        let closed_overrun = smoothstep(0.18, 0.02, throttle);
+        let closed_overrun = 1.0 - smoothstep(0.02, 0.16, throttle);
         let temp_overrun = 0.40 + 0.60 * smoothstep(500.0, 820.0, temp_k);
         let fuel_drive = clamp(
-            0.20 + 1.15 * self.fuel_film + 1.40 * self.throttle_drop_env,
+            0.18 + 1.15 * self.fuel_film + 1.40 * self.throttle_drop_env,
             0.0,
             2.0,
         );
@@ -1245,22 +1352,43 @@ impl PistonEngineCore {
             if self.pop_countdown_s <= 0.0 && !self.pop_active {
                 self.pop_active = true;
                 self.pop_age_s = 0.0;
-                // Band-limited afterfire duration (2.4..5.2 ms) & impulsive bang amplitude.
+                // Natural 1..3 rapid sub-pop cluster spaced 24..68 ms apart (real exhaust burble!).
+                if self.pop_cluster_rem == 0 {
+                    let u_cl = self.rng.next_f64();
+                    self.pop_cluster_rem = if u_cl < 0.35 {
+                        1
+                    } else if u_cl < 0.78 {
+                        2
+                    } else {
+                        3
+                    };
+                }
                 let u_dur = self.rng.next_f64();
                 let u_amp = self.rng.next_f64();
-                self.pop_dur_s = lerp(0.0024, 0.0052, u_dur);
-                // Mix of crisp burbles and sharp gun-crack bangs.
-                let bang_mult = 0.70 + 1.65 * (u_amp * u_amp);
+                // Realistic pipe-resonance backfire duration (12..26 ms, NOT a 2 ms needle click).
+                self.pop_dur_s = lerp(0.012, 0.026, u_dur);
+                self.pop_whump_hz = lerp(78.0, 125.0, self.rng.next_f64());
+                let is_first = self.pop_cluster_rem >= 2;
+                let bang_mult = if is_first {
+                    0.85 + 1.15 * u_amp * u_amp
+                } else {
+                    0.45 + 0.75 * u_amp
+                };
                 self.pop_amp_pa =
-                    52.0 * disp_scale * bang_mult * clamp(overrun_activity, 0.25, 1.85);
-                let rate_hz = clamp(18.0 * overrun_activity, 2.0, 32.0);
-                let next_wait = self.rng.next_exponential_f64(rate_hz);
-                self.pop_countdown_s = clamp(next_wait, 0.018, 0.35);
+                    38.0 * disp_scale * bang_mult * clamp(overrun_activity, 0.25, 1.55);
+                self.pop_cluster_rem = self.pop_cluster_rem.saturating_sub(1);
+                if self.pop_cluster_rem > 0 {
+                    self.pop_countdown_s = lerp(0.026, 0.068, self.rng.next_f64());
+                } else {
+                    let rate_hz = clamp(7.5 * overrun_activity, 1.2, 14.0);
+                    let next_wait = self.rng.next_exponential_f64(rate_hz);
+                    self.pop_countdown_s = clamp(next_wait, 0.065, 0.42);
+                }
             }
         } else {
-            // Reset countdown modestly when back on throttle so next lift triggers crisply.
-            if self.pop_countdown_s > 0.025 {
-                self.pop_countdown_s = 0.015;
+            self.pop_cluster_rem = 0;
+            if self.pop_countdown_s > 0.030 {
+                self.pop_countdown_s = 0.018;
             }
         }
 
@@ -1269,13 +1397,23 @@ impl PistonEngineCore {
             if u >= 1.0 {
                 self.pop_active = false;
             } else {
-                let s = sin(PI * u);
-                let env = s * s * exp(-3.4 * u);
-                let crack = 1.0 + 0.45 * sin(TAU * 2.5 * u) + 0.25 * self.rng.next_bipolar_f64();
-                pop_pa = self.pop_amp_pa * env * crack;
+                // Physical exhaust backfire: smooth attack + exponential tail combining
+                // saturated turbulent crackle noise + damped ~95 Hz low-end exhaust whump!
+                let onset = smoothstep(0.0, 0.08, u);
+                let crack_env = onset * exp(-4.8 * u);
+                let whump_env = onset * exp(-3.0 * u);
+                let n_crack = self.rng.next_bipolar_f64();
+                let bp_crack = self.pop_crack_bp.process_sample(n_crack);
+                let crack = tanh(2.6 * bp_crack * crack_env);
+                let whump = sin(TAU * self.pop_whump_hz * self.pop_age_s) * whump_env;
+                pop_pa = self.pop_amp_pa * (0.62 * crack + 0.72 * whump);
+                self.pop_duck_env = self.pop_duck_env.max(clamp(0.45 * crack_env, 0.0, 0.45));
                 self.pop_age_s += dt_sub;
             }
+        } else {
+            let _ = self.pop_crack_bp.process_sample(0.0);
         }
+        self.pop_duck_env = flush_denormal_f64(self.pop_duck_env * exp(-dt_sub / 0.055));
 
         // 3. Strictly Passive N-to-1 Kelly-Lochbaum / Wave Digital Collector Scattering Junction.
         let d_col = clamp(
@@ -1328,7 +1466,24 @@ impl PistonEngineCore {
             for chamber in &mut self.mufflers {
                 exhaust_pa = chamber.process_sample(exhaust_pa);
             }
+            // Gentle open-air tailpipe radiation smoothing keeps upper exhaust throaty, not buzzy.
+            exhaust_pa = self.exhaust_warm_lp.process_sample(exhaust_pa);
         }
+
+        // Add warm low-frequency engine-block & chassis body radiation (~60..220 Hz chest muscle)
+        // plus subtle pop ducking so exhaust pops breathe naturally with the continuous note.
+        self.block_lp1 = flush_denormal_f64(
+            self.block_lp1 + self.block_lp_alpha * (block_comb_sum - self.block_lp1),
+        );
+        self.block_lp2 = flush_denormal_f64(
+            self.block_lp2 + self.block_lp_alpha * (self.block_lp1 - self.block_lp2),
+        );
+        let body_warmth = self.body_bp.process_sample(exhaust_pa);
+        let duck_scale = 1.0 - self.pop_duck_env;
+        let has_muffler = !self.mufflers.is_empty();
+        let body_gain = if has_muffler { 0.34 } else { 0.0 };
+        let block_gain = if has_muffler { 0.16 } else { 0.0 };
+        exhaust_pa = exhaust_pa * duck_scale + body_gain * body_warmth + block_gain * self.block_lp2;
 
         // Gentle 1.5 Hz DC blocker on exhaust path (preserves 3.33 Hz+ fundamentals & 10 Hz V8 cycle).
         let dc_out = flush_denormal_f64(exhaust_pa - self.dc_x1 + self.dc_r * self.dc_y1);
@@ -1336,20 +1491,22 @@ impl PistonEngineCore {
         self.dc_y1 = dc_out;
         exhaust_pa = dc_out;
 
-        // 7. Intake Induction Layer (`intake_mix`): Helmholtz plenum + throttle-body airflow hiss.
+        // 7. Intake Induction Layer (`intake_mix`): throaty Helmholtz airbox + smooth airflow rush.
         let intake_pa = if intake_mix > 1.0e-6 {
-            let throttle_open = 0.14 + 1.25 * throttle;
-            let plenum_exc = 5.2 * disp_scale * cyl_norm * throttle_open * intake_pulse_sum;
+            let throttle_open = 0.22 + 1.15 * throttle;
+            let plenum_exc = 5.0 * disp_scale * cyl_norm * throttle_open * intake_pulse_sum;
             let plenum_res = self.intake_plenum_bp.process_sample(plenum_exc);
             let plenum_body = self.intake_plenum_lp.process_sample(plenum_exc);
 
             let n_hiss = self.rng.next_bipolar_f64();
             let hiss_f = self.intake_hiss_bp.process_sample(n_hiss) * self.intake_hiss_gain;
-            let flow_mod = 0.45 + 0.55 * clamp(intake_pulse_sum * cyl_norm, 0.0, 2.0);
-            let rpm_air = 0.30 + 0.70 * clamp(rpm / 6_000.0, 0.0, 1.8);
-            let hiss_pa = 2.8 * disp_scale * throttle * rpm_air * flow_mod * hiss_f;
+            let flow_mod = 0.40 + 0.60 * clamp(intake_pulse_sum * cyl_norm, 0.0, 2.0);
+            let rpm_air = 0.28 + 0.72 * clamp(rpm / 6_000.0, 0.0, 1.8);
+            // Smooth non-zero idle bypass airflow prevents abrupt light-switch cutoff on throttle lift.
+            let throttle_air = 0.14 + 0.86 * throttle;
+            let hiss_pa = 1.45 * disp_scale * throttle_air * rpm_air * flow_mod * hiss_f;
 
-            intake_mix * (0.75 * plenum_res + 0.40 * plenum_body + hiss_pa)
+            intake_mix * (0.85 * plenum_res + 0.45 * plenum_body + hiss_pa)
         } else {
             let _ = self.intake_plenum_bp.process_sample(0.0);
             let _ = self.intake_plenum_lp.process_sample(0.0);
@@ -1357,7 +1514,7 @@ impl PistonEngineCore {
             0.0
         };
 
-        // 8. Mechanical / Valvetrain Layer (`mech_mix`): cam/tappet ticks + timing/gear whine.
+        // 8. Mechanical / Valvetrain Layer (`mech_mix`): natural subtle tappet ticks & engine-bay whir.
         let f_crank = rpm / 60.0;
         self.gear_phase += f_crank * dt_sub;
         if self.gear_phase >= 1.0 {
@@ -1365,25 +1522,21 @@ impl PistonEngineCore {
         }
 
         let mech_pa = if mech_mix > 1.0e-6 {
-            let rpm_mech = clamp(pow(rpm / 1_200.0, 0.65), 0.45, 3.8);
-            // Valve-event impulses scaled by substep rate so tick energy is invariant to oversampling.
-            let tick_exc = 3.2 * cyl_norm * rpm_mech * valve_impulse_sum;
+            let rpm_mech = clamp(pow(rpm / 1_200.0, 0.55), 0.45, 3.2);
+            let tick_exc = 1.45 * cyl_norm * rpm_mech * valve_impulse_sum;
             let m1 = self.mech_mode1_bp.process_sample(tick_exc);
             let m2 = self.mech_mode2_bp.process_sample(tick_exc);
 
-            // Band-limited timing-gear / accessory belt tooth whine (12x & 24x crank).
+            // Very subtle turbulence-modulated timing-chain / accessory whir (no raw synth sine).
             let f_gear1 = 12.0 * f_crank;
-            let f_gear2 = 24.0 * f_crank;
             let fade1 = nyquist_fade(f_gear1, self.base_sr);
-            let fade2 = nyquist_fade(f_gear2, self.base_sr);
-            let whine = (0.35 * fade1 * sin(TAU * 12.0 * self.gear_phase)
-                + 0.18 * fade2 * sin(TAU * 24.0 * self.gear_phase + 0.7))
-                * rpm_mech;
-
             let n_rustle = self.rng.next_bipolar_f64();
-            let rustle = 0.22 * rpm_mech * self.mech_rustle_hp.process_sample(n_rustle);
+            let whir_mod = 0.70 + 0.30 * n_rustle;
+            let whine = 0.065 * fade1 * sin(TAU * 12.0 * self.gear_phase) * rpm_mech * whir_mod;
 
-            mech_mix * (0.65 * m1 + 0.45 * m2 + 0.55 * whine + rustle)
+            let rustle = 0.14 * rpm_mech * self.mech_rustle_hp.process_sample(n_rustle);
+
+            mech_mix * (0.48 * m1 + 0.32 * m2 + whine + rustle)
         } else {
             let _ = self.mech_mode1_bp.process_sample(0.0);
             let _ = self.mech_mode2_bp.process_sample(0.0);
