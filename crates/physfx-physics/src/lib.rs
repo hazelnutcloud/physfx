@@ -18,7 +18,7 @@
 extern crate alloc;
 
 pub mod blasts;
-pub mod engines {}
+pub mod engines;
 pub mod fluids_wind_electric;
 pub mod solids;
 
@@ -132,7 +132,7 @@ impl ParamMeta {
     }
 }
 
-static DESCRIPTORS: [&NodeDescriptor; 8] = [
+static DESCRIPTORS: [&NodeDescriptor; 11] = [
     &blasts::FRIEDLANDER_BLAST_DESCRIPTOR,
     &solids::MODAL_BANK_DESCRIPTOR,
     &solids::CONTACT_EXCITER_DESCRIPTOR,
@@ -141,9 +141,12 @@ static DESCRIPTORS: [&NodeDescriptor; 8] = [
     &solids::COUPLED_FRICTION_MODAL_DESCRIPTOR,
     &fluids_wind_electric::AEOLIAN_WHOOSH_DESCRIPTOR,
     &fluids_wind_electric::ELECTRIC_ARC_DESCRIPTOR,
+    &engines::ROTOR_BLADE_BANK_DESCRIPTOR,
+    &engines::TURBINE_SPOOL_DESCRIPTOR,
+    &fluids_wind_electric::MINNAERT_BUBBLE_STREAM_DESCRIPTOR,
 ];
 
-/// Returns static descriptors for all implemented Phase 1 + Phase 2 physics modules.
+/// Returns static descriptors for all implemented Phase 1 + Phase 2 + Phase 3A physics modules.
 pub fn descriptors() -> &'static [&'static NodeDescriptor] {
     &DESCRIPTORS
 }

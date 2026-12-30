@@ -179,7 +179,7 @@ fn dominant_freq_hz(samples: &[f32], sr: f64, f_min: f64, f_max: f64, steps: usi
 #[test]
 fn descriptors_and_param_meta_contracts() {
     let descs = physfx_physics::descriptors();
-    assert_eq!(descs.len(), 8);
+    assert_eq!(descs.len(), 11);
 
     let names: Vec<&str> = descs.iter().map(|d| d.type_name).collect();
     assert_eq!(
@@ -193,6 +193,9 @@ fn descriptors_and_param_meta_contracts() {
             "CoupledFrictionModal",
             "AeolianWhoosh",
             "ElectricArc",
+            "RotorBladeBank",
+            "TurbineSpool",
+            "MinnaertBubbleStream",
         ]
     );
 

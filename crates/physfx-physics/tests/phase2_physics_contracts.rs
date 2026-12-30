@@ -163,7 +163,7 @@ fn pressure_derivative_skewness(samples: &[f32]) -> f64 {
 #[test]
 fn phase2_descriptors_ports_and_param_meta_contracts() {
     let descs = physfx_physics::descriptors();
-    assert_eq!(descs.len(), 8);
+    assert_eq!(descs.len(), 11);
 
     // BallisticNWave
     let d_nw = descs[3];

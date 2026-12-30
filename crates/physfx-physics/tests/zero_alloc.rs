@@ -1,7 +1,7 @@
 //! Dedicated single-test binary enforcing **zero heap allocations** on EVERY
-//! `physfx-physics` (Phase 1 + Phase 2 = all 8 nodes) `DspNode::process` and
+//! `physfx-physics` (Phase 1 + Phase 2 + Phase 3A = all 11 nodes) `DspNode::process` and
 //! `set_param_by_id` hot path under heavy overlapping triggers, 256-mode excitation,
-//! voice-pool saturation, substepped oversampling, and live parameter modulation.
+//! full 128-voice bubble pool saturation, substepped oversampling, and live parameter modulation.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -12,9 +12,14 @@ use physfx_physics::blasts::{
     FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast, FriedlanderBlastConfig,
     FriedlanderBlastParams, FriedlanderMode,
 };
+use physfx_physics::engines::{
+    RotorBladeBank, RotorBladeBankConfig, RotorBladeBankParams, TurbineSpool, TurbineSpoolConfig,
+    TurbineSpoolParams,
+};
 use physfx_physics::fluids_wind_electric::{
     AeolianWhoosh, AeolianWhooshConfig, AeolianWhooshParams, ArcMode, CavityMode, ElectricArc,
-    ElectricArcConfig, ElectricArcParams,
+    ElectricArcConfig, ElectricArcParams, MinnaertBubbleStream, MinnaertBubbleStreamConfig,
+    MinnaertBubbleStreamParams,
 };
 use physfx_physics::solids::{
     ContactExciter, ContactExciterConfig, ContactExciterParams, CoupledFrictionModal,
@@ -215,6 +220,62 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     .unwrap();
     arc_bolt.prepare(&prep_ctx("arc_bolt")).unwrap();
 
+    // 9. RotorBladeBank (12 blades, transonic HSI + descent BVI slap)
+    let mut rotor = RotorBladeBank::new(
+        RotorBladeBankConfig {
+            blade_count: 12,
+            blade_radius_m: 6.5,
+        },
+        RotorBladeBankParams {
+            rpm: 440.0,
+            collective_pitch_deg: 14.0,
+            airspeed_mps: 65.0,
+            descent_rate_mps: 6.0,
+            bvi_intensity: 0.9,
+        },
+    )
+    .unwrap();
+    rotor.prepare(&prep_ctx("rotor_12")).unwrap();
+
+    // 10. TurbineSpool (supersonic buzz-saw MPTs + surge + BBSAN + afterburner)
+    let mut turbine = TurbineSpool::new(
+        TurbineSpoolConfig {
+            fan_blades: 32,
+            fan_radius_m: 1.0,
+        },
+        TurbineSpoolParams {
+            n1_rpm: 4_500.0,
+            n2_rpm: 14_000.0,
+            exhaust_mach: 1.6,
+            observer_angle_deg: 75.0,
+            afterburner_mix: 0.75,
+            surge_depth: 0.65,
+        },
+    )
+    .unwrap();
+    turbine.prepare(&prep_ctx("turbine_supersonic")).unwrap();
+
+    // 11. MinnaertBubbleStream (full 128-voice pool saturation at 2000 Hz bubble rate)
+    let mut bubbles = MinnaertBubbleStream::new(
+        MinnaertBubbleStreamConfig {
+            max_voices: 128,
+            fluid_density_kg_m3: 998.0,
+            surface_tension: 0.0728,
+        },
+        MinnaertBubbleStreamParams {
+            bubble_rate_hz: 2_000.0,
+            radius_min_mm: 1.2,
+            radius_max_mm: 12.0,
+            radius_exponent: 2.0,
+            chirp_rate: 0.35,
+            flow_turbulence: 0.6,
+            submersion_depth_m: 0.25,
+            pressure_scale_pa: 2.0,
+        },
+    )
+    .unwrap();
+    bubbles.prepare(&prep_ctx("bubbles_sat_128")).unwrap();
+
     // Pre-allocated audio buffers and dense event arrays (zero alloc inside guard).
     let mut buf_blast = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_exc = [0.0f32; DEFAULT_BLOCK_SIZE];
@@ -224,6 +285,9 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let mut buf_friction = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_whoosh = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_arc = [0.0f32; DEFAULT_BLOCK_SIZE];
+    let mut buf_rotor = [0.0f32; DEFAULT_BLOCK_SIZE];
+    let mut buf_turbine = [0.0f32; DEFAULT_BLOCK_SIZE];
+    let mut buf_bubbles = [0.0f32; DEFAULT_BLOCK_SIZE];
 
     let dense_events: [BlockEvent; 12] = core::array::from_fn(|i| BlockEvent {
         sample_offset: (i * 5) % block_frames,
@@ -264,6 +328,26 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let arc_kv_id = arc_hv.param_id("voltage_kv").unwrap();
     let arc_gap_id = arc_hv.param_id("gap_mm").unwrap();
     let arc_hum_id = arc_ac.param_id("hum_mix").unwrap();
+
+    let rot_rpm_id = rotor.param_id("rpm").unwrap();
+    let rot_pitch_id = rotor.param_id("collective_pitch_deg").unwrap();
+    let rot_air_id = rotor.param_id("airspeed_mps").unwrap();
+    let rot_desc_id = rotor.param_id("descent_rate_mps").unwrap();
+    let rot_bvi_id = rotor.param_id("bvi_intensity").unwrap();
+
+    let turb_n1_id = turbine.param_id("n1_rpm").unwrap();
+    let turb_n2_id = turbine.param_id("n2_rpm").unwrap();
+    let turb_mach_id = turbine.param_id("exhaust_mach").unwrap();
+    let turb_angle_id = turbine.param_id("observer_angle_deg").unwrap();
+    let turb_ab_id = turbine.param_id("afterburner_mix").unwrap();
+    let turb_surge_id = turbine.param_id("surge_depth").unwrap();
+
+    let bub_rate_id = bubbles.param_id("bubble_rate_hz").unwrap();
+    let bub_rmin_id = bubbles.param_id("radius_min_mm").unwrap();
+    let bub_rmax_id = bubbles.param_id("radius_max_mm").unwrap();
+    let bub_chirp_id = bubbles.param_id("chirp_rate").unwrap();
+    let bub_turb_id = bubbles.param_id("flow_turbulence").unwrap();
+    let bub_depth_id = bubbles.param_id("submersion_depth_m").unwrap();
 
     assert_zero_allocs("FriedlanderBlast (Parametric + TntYield)", || {
         for block in 0..64u64 {
@@ -524,6 +608,117 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
         },
     );
 
+    assert_zero_allocs(
+        "Phase 3A: RotorBladeBank + TurbineSpool + MinnaertBubbleStream (128-voice saturation)",
+        || {
+            // Run 256 blocks (~341 ms at 2000 Hz => ~680 bubbles spawned) to guarantee full
+            // 128-voice saturation and active voice stealing inside MinnaertBubbleStream!
+            for block in 0..256u64 {
+                let b_mod = (block % 32) as f64;
+                rotor
+                    .set_param_by_id(rot_rpm_id, 280.0 + 12.0 * b_mod)
+                    .unwrap();
+                rotor
+                    .set_param_by_id(rot_pitch_id, 4.0 + 0.5 * b_mod)
+                    .unwrap();
+                rotor
+                    .set_param_by_id(rot_air_id, 10.0 + 3.0 * b_mod)
+                    .unwrap();
+                rotor
+                    .set_param_by_id(rot_desc_id, -4.0 + 0.5 * b_mod)
+                    .unwrap();
+                rotor
+                    .set_param_by_id(rot_bvi_id, (block % 11) as f64 * 0.1)
+                    .unwrap();
+                {
+                    let mut out_slices = [AudioSliceMut::Mono(&mut buf_rotor)];
+                    let mut ctx = ProcessContext {
+                        sample_rate: sr,
+                        block_frames,
+                        sample_cursor: block * (block_frames as u64),
+                        audio_in: &[],
+                        audio_out: &mut out_slices,
+                        control_in: &[],
+                        control_out: &mut [],
+                        events: &[],
+                    };
+                    rotor.process(&mut ctx).unwrap();
+                }
+
+                turbine
+                    .set_param_by_id(turb_n1_id, 3_000.0 + 90.0 * b_mod)
+                    .unwrap();
+                turbine
+                    .set_param_by_id(turb_n2_id, 10_000.0 + 250.0 * b_mod)
+                    .unwrap();
+                turbine
+                    .set_param_by_id(turb_mach_id, 0.6 + 0.05 * b_mod)
+                    .unwrap();
+                turbine.set_param_by_id(turb_angle_id, 5.0 * b_mod).unwrap();
+                turbine
+                    .set_param_by_id(turb_ab_id, (block % 11) as f64 * 0.1)
+                    .unwrap();
+                turbine
+                    .set_param_by_id(turb_surge_id, (block % 11) as f64 * 0.1)
+                    .unwrap();
+                {
+                    let mut out_slices = [AudioSliceMut::Mono(&mut buf_turbine)];
+                    let mut ctx = ProcessContext {
+                        sample_rate: sr,
+                        block_frames,
+                        sample_cursor: block * (block_frames as u64),
+                        audio_in: &[],
+                        audio_out: &mut out_slices,
+                        control_in: &[],
+                        control_out: &mut [],
+                        events: &[],
+                    };
+                    turbine.process(&mut ctx).unwrap();
+                }
+
+                // Keep bubble_rate_hz pinned at max 2000.0 Hz while modulating radius/chirp/depth!
+                bubbles.set_param_by_id(bub_rate_id, 2_000.0).unwrap();
+                bubbles
+                    .set_param_by_id(bub_rmin_id, 1.0 + 0.05 * b_mod)
+                    .unwrap();
+                bubbles
+                    .set_param_by_id(bub_rmax_id, 8.0 + 0.3 * b_mod)
+                    .unwrap();
+                bubbles
+                    .set_param_by_id(bub_chirp_id, 0.1 + 0.04 * b_mod)
+                    .unwrap();
+                bubbles
+                    .set_param_by_id(bub_turb_id, (block % 11) as f64 * 0.1)
+                    .unwrap();
+                bubbles
+                    .set_param_by_id(bub_depth_id, 0.05 + 0.5 * b_mod)
+                    .unwrap();
+                {
+                    let mut out_slices = [AudioSliceMut::Mono(&mut buf_bubbles)];
+                    let mut ctx = ProcessContext {
+                        sample_rate: sr,
+                        block_frames,
+                        sample_cursor: block * (block_frames as u64),
+                        audio_in: &[],
+                        audio_out: &mut out_slices,
+                        control_in: &[],
+                        control_out: &mut [],
+                        events: &[],
+                    };
+                    bubbles.process(&mut ctx).unwrap();
+                }
+            }
+        },
+    );
+
+    // Confirm MinnaertBubbleStream actually saturated its 128-voice pool with 0 allocations!
+    assert_eq!(bubbles.voice_capacity(), 128);
+    assert_eq!(
+        bubbles.active_voice_count(),
+        128,
+        "expected full 128-voice pool saturation at bubble_rate_hz = 2000.0"
+    );
+
     // Verify outputs actually produced real finite physical audio during hot-path runs.
     assert!(validate_block_finite(&buf_blast).is_ok());
     assert!(validate_block_finite(&buf_exc).is_ok());
@@ -533,8 +728,14 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     assert!(validate_block_finite(&buf_friction).is_ok());
     assert!(validate_block_finite(&buf_whoosh).is_ok());
     assert!(validate_block_finite(&buf_arc).is_ok());
+    assert!(validate_block_finite(&buf_rotor).is_ok());
+    assert!(validate_block_finite(&buf_turbine).is_ok());
+    assert!(validate_block_finite(&buf_bubbles).is_ok());
     assert!(buf_modal.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_fireball.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_whoosh.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_arc.iter().any(|&s| s.abs() > 1.0e-3));
+    assert!(buf_rotor.iter().any(|&s| s.abs() > 1.0e-3));
+    assert!(buf_turbine.iter().any(|&s| s.abs() > 1.0e-3));
+    assert!(buf_bubbles.iter().any(|&s| s.abs() > 1.0e-3));
 }
