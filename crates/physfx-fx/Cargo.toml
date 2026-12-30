@@ -1,0 +1,13 @@
+[package]
+name = "physfx-fx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Environment propagation, spatialization, causal mastering, and utility DSP nodes for physfx"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-core.workspace = true
+serde.workspace = true

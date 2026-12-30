@@ -1,0 +1,7 @@
+/target/
+**/*.rs.bk
+*.wav
+*.flac
+*.ogg
+*.png
+.DS_Store

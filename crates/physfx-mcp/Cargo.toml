@@ -1,0 +1,14 @@
+[package]
+name = "physfx-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sandboxed stdio MCP server exposing physfx tools to AI agents (Phase 4)"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-engine.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true

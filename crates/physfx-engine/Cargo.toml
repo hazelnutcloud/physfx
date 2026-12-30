@@ -1,0 +1,21 @@
+[package]
+name = "physfx-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared render, offline post-processing, rayon batch/sweep, loop, and optimization facade for physfx"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-analysis.workspace = true
+physfx-core.workspace = true
+physfx-fx.workspace = true
+physfx-graph.workspace = true
+physfx-io.workspace = true
+physfx-physics.workspace = true
+rayon.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+thiserror.workspace = true

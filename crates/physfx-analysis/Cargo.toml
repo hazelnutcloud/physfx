@@ -1,0 +1,18 @@
+[package]
+name = "physfx-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Acoustic telemetry, phase-segmented spectra, transient-safe loudness, and MR-STFT reference diff"
+
+[lints]
+workspace = true
+
+[dependencies]
+ebur128.workspace = true
+physfx-core.workspace = true
+png.workspace = true
+realfft.workspace = true
+rustfft.workspace = true
+serde = { workspace = true, features = ["std"] }
+thiserror.workspace = true

@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/physfx-core",
+    "crates/physfx-physics",
+    "crates/physfx-fx",
+    "crates/physfx-graph",
+    "crates/physfx-analysis",
+    "crates/physfx-io",
+    "crates/physfx-engine",
+    "crates/physfx-cli",
+    "crates/physfx-mcp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+physfx-core = { path = "crates/physfx-core" }
+physfx-physics = { path = "crates/physfx-physics" }
+physfx-fx = { path = "crates/physfx-fx" }
+physfx-graph = { path = "crates/physfx-graph" }
+physfx-analysis = { path = "crates/physfx-analysis" }
+physfx-io = { path = "crates/physfx-io" }
+physfx-engine = { path = "crates/physfx-engine" }
+physfx-mcp = { path = "crates/physfx-mcp" }
+
+# Deterministic math & PRNG (no_std compatible)
+libm = "0.2.16"
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+rand_chacha = { version = "0.9", default-features = false }
+rand_core = { version = "0.9", default-features = false }
+
+# Serialization, schemas, errors
+serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
+serde_json = "1.0"
+toml = "1.2"
+schemars = "1"
+thiserror = "2.0"
+
+# DSP analysis, I/O, parallelism, CLI
+realfft = "3.5"
+rustfft = "6.4"
+ebur128 = "0.1"
+rubato = "5.1"
+symphonia = { version = "0.6", default-features = false, features = ["pcm", "wav", "ogg", "vorbis", "flac"] }
+png = "0.18"
+rayon = "1.12"
+clap = { version = "4.6", features = ["derive"] }

@@ -1,0 +1,17 @@
+[package]
+name = "physfx-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Custom RIFF/WAV metadata chunk writer (smpl/bext/cue), audio codec I/O, and game manifest exporter"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-core.workspace = true
+rubato.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true

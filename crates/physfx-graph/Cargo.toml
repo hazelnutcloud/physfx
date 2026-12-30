@@ -1,0 +1,19 @@
+[package]
+name = "physfx-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Patch v2.0 schema, strict validator, expression compiler, DAG + PDC planner, and timeline scheduler"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-core.workspace = true
+physfx-fx.workspace = true
+physfx-physics.workspace = true
+schemars.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true

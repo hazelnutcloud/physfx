@@ -1,0 +1,13 @@
+[package]
+name = "physfx-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Physical acoustic synthesis modules for physfx (no_std + alloc setup)"
+
+[lints]
+workspace = true
+
+[dependencies]
+physfx-core.workspace = true
+serde.workspace = true
