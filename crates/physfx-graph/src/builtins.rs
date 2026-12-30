@@ -1,9 +1,10 @@
-//! Built-in Phase 1 + Phase 2 DSP node factories wired into [`crate::default_registry`].
+//! Built-in Phase 1 + Phase 2 + Phase 3A DSP node factories wired into [`crate::default_registry`].
 //!
-//! Registers all 18 built-in nodes:
-//! - Physics (8): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
+//! Registers all 21 built-in nodes:
+//! - Physics (11): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
 //!   `ModalBank`, `ContactExciter`, `CoupledFrictionModal`,
-//!   `AeolianWhoosh`, `ElectricArc`
+//!   `AeolianWhoosh`, `ElectricArc`, `MinnaertBubbleStream`,
+//!   `RotorBladeBank`, `TurbineSpool`
 //! - Environment & Spatial (3): `AtmosphericPropagation`, `AcousticSpace`, `SpatialPanner`
 //! - Mastering (1): `GameFeelMaster`
 //! - Utilities (6): `utility.Oscillator`, `utility.Noise`, `utility.Filter`,
@@ -49,10 +50,18 @@ use physfx_physics::blasts::{
     FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast, FriedlanderBlastConfig,
     FriedlanderBlastParams, MAX_TURBULENCE_BANDS, MIN_TURBULENCE_BANDS,
 };
+use physfx_physics::engines::{
+    MAX_FAN_BLADES, MAX_ROTOR_BLADES, MIN_FAN_BLADES, MIN_ROTOR_BLADES,
+    ROTOR_BLADE_BANK_DESCRIPTOR, ROTOR_BLADE_BANK_PARAMS, RotorBladeBank, RotorBladeBankConfig,
+    RotorBladeBankParams, TURBINE_SPOOL_DESCRIPTOR, TURBINE_SPOOL_PARAMS, TurbineSpool,
+    TurbineSpoolConfig, TurbineSpoolParams,
+};
 use physfx_physics::fluids_wind_electric::{
     AEOLIAN_WHOOSH_DESCRIPTOR, AEOLIAN_WHOOSH_PARAMS, AeolianWhoosh, AeolianWhooshConfig,
     AeolianWhooshParams, ELECTRIC_ARC_DESCRIPTOR, ELECTRIC_ARC_PARAMS, ElectricArc,
-    ElectricArcConfig, ElectricArcParams,
+    ElectricArcConfig, ElectricArcParams, MAX_BUBBLE_VOICES, MINNAERT_BUBBLE_STREAM_DESCRIPTOR,
+    MINNAERT_BUBBLE_STREAM_PARAMS, MinnaertBubbleStream, MinnaertBubbleStreamConfig,
+    MinnaertBubbleStreamParams,
 };
 use physfx_physics::solids::{
     CONTACT_EXCITER_DESCRIPTOR, CONTACT_EXCITER_PARAMS, COUPLED_FRICTION_MODAL_DESCRIPTOR,
@@ -96,10 +105,19 @@ pub fn register_phase2_builtins(registry: &mut NodeRegistry) {
         .register(SpatialPannerFactory);
 }
 
-/// Registers all 18 built-in Phase 1 + Phase 2 DSP nodes into `registry`.
+/// Registers all 3 Phase 3A built-in DSP nodes into `registry`.
+pub fn register_phase3a_builtins(registry: &mut NodeRegistry) {
+    registry
+        .register(RotorBladeBankFactory)
+        .register(TurbineSpoolFactory)
+        .register(MinnaertBubbleStreamFactory);
+}
+
+/// Registers all 21 built-in Phase 1 + Phase 2 + Phase 3A DSP nodes into `registry`.
 pub fn register_all_builtins(registry: &mut NodeRegistry) {
     register_phase1_builtins(registry);
     register_phase2_builtins(registry);
+    register_phase3a_builtins(registry);
 }
 
 // ============================================================================
@@ -2703,6 +2721,357 @@ impl NodeFactory for SpatialPannerFactory {
         };
         let node =
             SpatialPanner::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 19. RotorBladeBank (Phase 3A)
+// ============================================================================
+
+static ROTOR_BLADE_BANK_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const ROTOR_BLADE_BANK_CONFIG_KEYS: &[&str] = &["blade_count", "blade_radius_m"];
+
+/// Built-in factory for [`RotorBladeBank`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RotorBladeBankFactory;
+
+impl RotorBladeBankFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&ROTOR_BLADE_BANK_PARAM_SPECS, &ROTOR_BLADE_BANK_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<RotorBladeBankConfig, GraphError> {
+        let node_type = ROTOR_BLADE_BANK_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            ROTOR_BLADE_BANK_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "blade_count",
+            MIN_ROTOR_BLADES as u64,
+            MAX_ROTOR_BLADES as u64,
+            Some("4"),
+        )?;
+        check_f64_range_field(node_type, node_id, config, "blade_radius_m", 0.2, 25.0)?;
+        let cfg: RotorBladeBankConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for RotorBladeBankFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &ROTOR_BLADE_BANK_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time rotor hub geometry configuration for RotorBladeBank.",
+                "additionalProperties": false,
+                "properties": {
+                    "blade_count": {
+                        "type": "integer",
+                        "minimum": MIN_ROTOR_BLADES,
+                        "maximum": MAX_ROTOR_BLADES,
+                        "default": 4,
+                        "description": "Number of blades on the rotor hub (2..=12)."
+                    },
+                    "blade_radius_m": {
+                        "type": "number",
+                        "minimum": 0.2,
+                        "maximum": 25.0,
+                        "default": 5.5,
+                        "description": "Rotor blade tip radius in meters (0.2..=25.0)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = ROTOR_BLADE_BANK_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            ROTOR_BLADE_BANK_CONFIG_KEYS,
+        )?;
+
+        let params = RotorBladeBankParams {
+            rpm: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            collective_pitch_deg: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            airspeed_mps: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            descent_rate_mps: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            bvi_intensity: resolve_param_value(node_type, resolved_params, &metas[4])?,
+        };
+        let node =
+            RotorBladeBank::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 20. TurbineSpool (Phase 3A)
+// ============================================================================
+
+static TURBINE_SPOOL_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const TURBINE_SPOOL_CONFIG_KEYS: &[&str] = &["fan_blades", "fan_radius_m"];
+
+/// Built-in factory for [`TurbineSpool`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TurbineSpoolFactory;
+
+impl TurbineSpoolFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&TURBINE_SPOOL_PARAM_SPECS, &TURBINE_SPOOL_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<TurbineSpoolConfig, GraphError> {
+        let node_type = TURBINE_SPOOL_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            TURBINE_SPOOL_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "fan_blades",
+            MIN_FAN_BLADES as u64,
+            MAX_FAN_BLADES as u64,
+            Some("22"),
+        )?;
+        check_f64_range_field(node_type, node_id, config, "fan_radius_m", 0.05, 2.5)?;
+        let cfg: TurbineSpoolConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for TurbineSpoolFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &TURBINE_SPOOL_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time N1 front fan geometry configuration for TurbineSpool.",
+                "additionalProperties": false,
+                "properties": {
+                    "fan_blades": {
+                        "type": "integer",
+                        "minimum": MIN_FAN_BLADES,
+                        "maximum": MAX_FAN_BLADES,
+                        "default": 22,
+                        "description": "Number of N1 front fan blades (8..=64)."
+                    },
+                    "fan_radius_m": {
+                        "type": "number",
+                        "minimum": 0.05,
+                        "maximum": 2.5,
+                        "default": 0.85,
+                        "description": "N1 fan tip radius in meters (0.05..=2.5)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = TURBINE_SPOOL_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(node_type, resolved_params, metas, TURBINE_SPOOL_CONFIG_KEYS)?;
+
+        let params = TurbineSpoolParams {
+            n1_rpm: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            n2_rpm: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            exhaust_mach: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            observer_angle_deg: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            afterburner_mix: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            surge_depth: resolve_param_value(node_type, resolved_params, &metas[5])?,
+        };
+        let node =
+            TurbineSpool::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 21. MinnaertBubbleStream (Phase 3A)
+// ============================================================================
+
+static MINNAERT_BUBBLE_STREAM_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const MINNAERT_BUBBLE_STREAM_CONFIG_KEYS: &[&str] =
+    &["max_voices", "fluid_density_kg_m3", "surface_tension"];
+
+/// Built-in factory for [`MinnaertBubbleStream`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MinnaertBubbleStreamFactory;
+
+impl MinnaertBubbleStreamFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(
+            &MINNAERT_BUBBLE_STREAM_PARAM_SPECS,
+            &MINNAERT_BUBBLE_STREAM_PARAMS,
+        )
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<MinnaertBubbleStreamConfig, GraphError> {
+        let node_type = MINNAERT_BUBBLE_STREAM_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            MINNAERT_BUBBLE_STREAM_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "max_voices",
+            1,
+            MAX_BUBBLE_VOICES as u64,
+            Some("64"),
+        )?;
+        check_f64_range_field(
+            node_type,
+            node_id,
+            config,
+            "fluid_density_kg_m3",
+            500.0,
+            2_000.0,
+        )?;
+        check_f64_range_field(node_type, node_id, config, "surface_tension", 0.005, 0.5)?;
+        let cfg: MinnaertBubbleStreamConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for MinnaertBubbleStreamFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &MINNAERT_BUBBLE_STREAM_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time fixed voice pool capacity and liquid fluid property configuration for MinnaertBubbleStream.",
+                "additionalProperties": false,
+                "properties": {
+                    "max_voices": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_BUBBLE_VOICES,
+                        "default": 64,
+                        "description": "Fixed voice-pool capacity pre-allocated in prepare() (1..=128)."
+                    },
+                    "fluid_density_kg_m3": {
+                        "type": "number",
+                        "minimum": 500.0,
+                        "maximum": 2000.0,
+                        "default": 998.0,
+                        "description": "Liquid mass density rho in kg/m^3 (500.0..=2000.0; 998.0 for water)."
+                    },
+                    "surface_tension": {
+                        "type": "number",
+                        "minimum": 0.005,
+                        "maximum": 0.5,
+                        "default": 0.0728,
+                        "description": "Liquid surface tension sigma in N/m (0.005..=0.5; 0.0728 for water at 20 C)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = MINNAERT_BUBBLE_STREAM_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            MINNAERT_BUBBLE_STREAM_CONFIG_KEYS,
+        )?;
+
+        let params = MinnaertBubbleStreamParams {
+            bubble_rate_hz: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            radius_min_mm: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            radius_max_mm: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            radius_exponent: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            chirp_rate: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            flow_turbulence: resolve_param_value(node_type, resolved_params, &metas[5])?,
+            submersion_depth_m: resolve_param_value(node_type, resolved_params, &metas[6])?,
+            pressure_scale_pa: resolve_param_value(node_type, resolved_params, &metas[7])?,
+        };
+        let node = MinnaertBubbleStream::new(cfg, params)
+            .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
         Ok(Box::new(node))
     }
 }

@@ -27,7 +27,7 @@ const PHASE2_NODES: [&str; 8] = [
     "SpatialPanner",
 ];
 
-const ALL_18_NODES: [&str; 18] = [
+const ALL_BUILTIN_NODES: [&str; 21] = [
     "FriedlanderBlast",
     "BallisticNWave",
     "FireballTurbulence",
@@ -36,6 +36,9 @@ const ALL_18_NODES: [&str; 18] = [
     "CoupledFrictionModal",
     "AeolianWhoosh",
     "ElectricArc",
+    "MinnaertBubbleStream",
+    "RotorBladeBank",
+    "TurbineSpool",
     "AtmosphericPropagation",
     "AcousticSpace",
     "SpatialPanner",
@@ -619,25 +622,25 @@ fn physical_arrival_delay_query_handles_absent_multiple_delay_mode_and_jitter() 
 }
 
 // ============================================================================
-// 3. Complete Draft 2020-12 Schema & Descriptor Coverage (all 18 nodes)
+// 3. Complete Draft 2020-12 Schema & Descriptor Coverage (all 21 built-in nodes)
 // ============================================================================
 
 #[test]
-fn all_18_nodes_registered_and_phase2_schemas_complete() {
+fn all_builtin_nodes_registered_and_phase2_schemas_complete() {
     let reg = default_registry();
-    assert_eq!(reg.len(), 18);
+    assert_eq!(reg.len(), 21);
 
-    // all_node_descriptors() returns all 18 descriptors deterministically.
+    // all_node_descriptors() returns all 21 descriptors deterministically.
     let desc_a = all_node_descriptors();
     let desc_b = all_node_descriptors();
-    assert_eq!(desc_a.len(), 18);
+    assert_eq!(desc_a.len(), 21);
     let names_a: Vec<&str> = desc_a.iter().map(|d| d.type_name).collect();
     let names_b: Vec<&str> = desc_b.iter().map(|d| d.type_name).collect();
     assert_eq!(names_a, names_b);
 
     let desc_set: BTreeSet<&str> = names_a.into_iter().collect();
     let reg_set: BTreeSet<&str> = reg.node_types().collect();
-    let expected_set: BTreeSet<&str> = ALL_18_NODES.into_iter().collect();
+    let expected_set: BTreeSet<&str> = ALL_BUILTIN_NODES.into_iter().collect();
     assert_eq!(desc_set, expected_set);
     assert_eq!(reg_set, expected_set);
 
@@ -770,18 +773,18 @@ fn all_18_nodes_registered_and_phase2_schemas_complete() {
         "boolean"
     );
 
-    // Combined schemas cover all 18 nodes.
+    // Combined schemas cover all 21 nodes.
     let all_nodes = all_nodes_json_schema(&reg);
-    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 18);
-    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 18);
-    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 19);
+    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 21);
+    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 21);
+    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 22);
 
     let bundle = full_schema_bundle(&reg);
-    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 18);
+    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 21);
 
-    // Verify every single registered node (all 18) instantiates cleanly with defaults and exposes
+    // Verify every single registered node (all 21) instantiates cleanly with defaults and exposes
     // a matching runtime `param_id` + `set_param_by_id` for every declared `ParamSpecMeta`.
-    for node_name in ALL_18_NODES {
+    for node_name in ALL_BUILTIN_NODES {
         let factory = reg.get(node_name).unwrap();
         let info = factory.schema_info();
         let mut node = factory

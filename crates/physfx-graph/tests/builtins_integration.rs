@@ -26,7 +26,7 @@ const ALL_PHASE1_NODES: [&str; 10] = [
     "utility.ControlMix",
 ];
 
-const ALL_BUILTIN_NODES: [&str; 18] = [
+const ALL_BUILTIN_NODES: [&str; 21] = [
     "FriedlanderBlast",
     "BallisticNWave",
     "FireballTurbulence",
@@ -35,6 +35,9 @@ const ALL_BUILTIN_NODES: [&str; 18] = [
     "CoupledFrictionModal",
     "AeolianWhoosh",
     "ElectricArc",
+    "MinnaertBubbleStream",
+    "RotorBladeBank",
+    "TurbineSpool",
     "AtmosphericPropagation",
     "AcousticSpace",
     "SpatialPanner",
@@ -646,11 +649,11 @@ fn oscillator_waveshaper_game_feel_master_4x_pdc_alignment_and_oversample_aliase
 #[test]
 fn all_ten_nodes_emit_complete_draft_2020_12_schemas_and_bundles() {
     let reg = default_registry();
-    assert_eq!(reg.len(), 18);
+    assert_eq!(reg.len(), 21);
 
-    // Descriptor catalog matches default_registry() exactly (18 Phase 1 + Phase 2 nodes).
+    // Descriptor catalog matches default_registry() exactly (21 Phase 1 + Phase 2 + Phase 3A nodes).
     let catalog = all_node_descriptors();
-    assert_eq!(catalog.len(), 18);
+    assert_eq!(catalog.len(), 21);
     let catalog_names: BTreeSet<&str> = catalog.iter().map(|d| d.type_name).collect();
     let reg_names: BTreeSet<&str> = reg.node_types().collect();
     assert_eq!(catalog_names, reg_names);
@@ -791,9 +794,9 @@ fn all_ten_nodes_emit_complete_draft_2020_12_schemas_and_bundles() {
         all_nodes["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 18);
-    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 18);
-    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 19); // ExprString + 18 nodes
+    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 21);
+    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 21);
+    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 22); // ExprString + 21 nodes
 
     let bundle = full_schema_bundle(&reg);
     assert_eq!(
@@ -802,7 +805,7 @@ fn all_ten_nodes_emit_complete_draft_2020_12_schemas_and_bundles() {
     );
     assert_eq!(bundle["schema_version"], "2.0");
     assert!(bundle["patch"]["properties"]["schema_version"].is_object());
-    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 18);
+    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 21);
     assert_eq!(bundle["materials"].as_array().unwrap().len(), 6);
 }
 

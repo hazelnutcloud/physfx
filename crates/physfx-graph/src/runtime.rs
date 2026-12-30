@@ -447,19 +447,26 @@ impl CompiledGraph {
         Ok(())
     }
 
-    /// Queries the first upstream [`physfx_core::node::PeriodicSource`] in topological order
-    /// for its fundamental cycle period in seconds (for `physfx loop`).
+    /// Queries all [`physfx_core::node::PeriodicSource`] nodes in the compiled graph and returns
+    /// the maximum valid finite positive fundamental cycle period in seconds (for `physfx loop`).
+    ///
+    /// Selecting the maximum period ensures multi-rotor patches (e.g., `main_rotor` + `tail_rotor`)
+    /// always lock onto the slowest full shaft revolution regardless of node naming or topological order.
     pub fn fundamental_period_s(&self) -> Option<f64> {
+        let mut max_period: Option<f64> = None;
         for node in &self.nodes {
             if let Some(periodic) = node.dsp.as_periodic()
                 && let Some(period) = periodic.fundamental_period_s()
                 && period.is_finite()
                 && period > 0.0
             {
-                return Some(period);
+                max_period = Some(match max_period {
+                    Some(prev) => prev.max(period),
+                    None => period,
+                });
             }
         }
-        None
+        max_period
     }
 
     /// Queries the maximum physical direct-path acoustic arrival delay (seconds) across all
