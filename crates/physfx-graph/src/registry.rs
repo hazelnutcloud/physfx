@@ -53,6 +53,17 @@ pub trait NodeFactory: Send + Sync {
     ) -> Result<(), GraphError> {
         Ok(())
     }
+
+    /// Optional cross-parameter validator invoked during [`crate::validate::validate_patch`]
+    /// after all individual `params` and macro expressions have been resolved and bounds-checked.
+    fn validate_params(
+        &self,
+        _node_id: &str,
+        _config: &BTreeMap<String, Value>,
+        _resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<(), GraphError> {
+        Ok(())
+    }
 }
 
 /// Deterministic registry mapping node `type` names to their [`NodeFactory`] implementations.
@@ -158,7 +169,7 @@ impl NodeRegistry {
                 "oneOf".to_string(),
                 json!([
                     Value::Object(num_branch),
-                    { "$ref": "#/$defs/ExprString" }
+                    { "type": "string", "$ref": "#/$defs/ExprString" }
                 ]),
             );
             param_props.insert(p.name.to_string(), Value::Object(param_obj));
@@ -182,6 +193,7 @@ impl NodeRegistry {
         Some(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "title": desc.type_name,
+            "summary": desc.summary,
             "description": desc.summary,
             "category": desc.category,
             "type": "object",
@@ -206,6 +218,96 @@ impl NodeRegistry {
             }
         }))
     }
+
+    /// Generates a combined JSON Schema Draft 2020-12 document covering every registered
+    /// node type in deterministic sorted order.
+    pub fn all_nodes_json_schema(&self) -> Value {
+        all_nodes_json_schema(self)
+    }
+}
+
+/// Generates a combined JSON Schema Draft 2020-12 document covering every node registered
+/// in `registry` (deterministic sorted order), suitable for agent discovery and tooling.
+pub fn all_nodes_json_schema(registry: &NodeRegistry) -> Value {
+    let mut nodes_map = Map::new();
+    let mut defs_map = Map::new();
+    let mut union_refs = Vec::with_capacity(registry.len());
+
+    defs_map.insert(
+        "ExprString".to_string(),
+        json!({
+            "type": "string",
+            "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions."
+        }),
+    );
+
+    for node_type in registry.node_types() {
+        if let Some(full_schema) = registry.node_json_schema(node_type) {
+            let mut def_entry = full_schema.clone();
+            if let Some(obj) = def_entry.as_object_mut() {
+                obj.remove("$schema");
+                obj.remove("$defs");
+            }
+            defs_map.insert(node_type.to_string(), def_entry);
+            nodes_map.insert(node_type.to_string(), full_schema);
+            union_refs.push(json!({
+                "$ref": format!("#/$defs/{}", crate::validate::escape_json_pointer(node_type))
+            }));
+        }
+    }
+
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "PhysFX Node Catalog Schema",
+        "description": "JSON Schema Draft 2020-12 definitions for all registered PhysFX DSP nodes.",
+        "oneOf": union_refs,
+        "nodes": Value::Object(nodes_map),
+        "$defs": Value::Object(defs_map)
+    })
+}
+
+/// Returns a structured JSON catalog of canonical physical material modal presets
+/// exposed by `physfx-physics` (`ModalBank`).
+pub fn material_presets_json() -> Value {
+    let entries: Vec<Value> = physfx_physics::solids::material_presets()
+        .iter()
+        .map(|preset| {
+            json!({
+                "material": preset.name,
+                "description": preset.description,
+                "base_freq_hz": preset.base_freq_hz,
+                "rayleigh_alpha0": preset.rayleigh_alpha0,
+                "rayleigh_beta": preset.rayleigh_beta,
+                "residual_decay_ms": preset.residual_decay_ms,
+                "residual_cutoff_hz": preset.residual_cutoff_hz,
+                "anchor_mode_count": preset.anchor_ratios.len(),
+            })
+        })
+        .collect();
+    Value::Array(entries)
+}
+
+/// Generates a complete Draft 2020-12 schema bundle for `physfx schema --all`,
+/// combining the root [`crate::Patch`] schema, every registered node schema, and
+/// canonical physical material presets.
+pub fn full_schema_bundle(registry: &NodeRegistry) -> Value {
+    let patch_schema =
+        serde_json::to_value(crate::patch_json_schema()).unwrap_or_else(|_| json!({}));
+    let mut nodes_map = Map::new();
+    for node_type in registry.node_types() {
+        if let Some(schema) = registry.node_json_schema(node_type) {
+            nodes_map.insert(node_type.to_string(), schema);
+        }
+    }
+
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "PhysFX v2.0 Complete Schema Bundle",
+        "schema_version": "2.0",
+        "patch": patch_schema,
+        "nodes": Value::Object(nodes_map),
+        "materials": material_presets_json(),
+    })
 }
 
 fn normalize_config_schema(mut schema: Value) -> Value {
@@ -225,12 +327,11 @@ fn normalize_config_schema(mut schema: Value) -> Value {
     }
 }
 
-/// Returns the default built-in node registry.
-///
-/// In Wave 1 this returns an empty registry ready to register the concrete Phase 1 nodes
-/// once `physfx-physics` and `physfx-fx` implementations land.
+/// Returns the default built-in node registry populated with all Phase 1 DSP nodes.
 pub fn default_registry() -> NodeRegistry {
-    NodeRegistry::new()
+    let mut registry = NodeRegistry::new();
+    crate::builtins::register_phase1_builtins(&mut registry);
+    registry
 }
 
 /// Computes the exact Levenshtein edit distance between two strings (over Unicode scalar values).

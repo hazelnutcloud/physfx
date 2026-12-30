@@ -627,6 +627,9 @@ fn validate_nodes(
             resolved_params.insert(param_name.clone(), evaluated);
         }
 
+        // Allow concrete factory to enforce cross-parameter invariants (e.g., min_out <= max_out).
+        factory.validate_params(node_id, &inst.config, &resolved_params)?;
+
         // Summarize port layout for zero-alloc execution.
         let mut audio_in_channels = Vec::new();
         let mut audio_out_channels = Vec::new();

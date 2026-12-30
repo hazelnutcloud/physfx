@@ -56,12 +56,31 @@ fn base_valid_json() -> &'static str {
 }
 
 #[test]
-fn valid_patch_passes_and_default_registry_is_empty() {
+fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
     let reg = mock_registry();
     let patch = parse_patch_json(base_valid_json()).unwrap();
     let validated = validate_patch(&patch, &reg, &BTreeMap::new()).unwrap();
     assert_eq!(validated.topo_order, vec!["src", "fx", "bus"]);
-    assert!(default_registry().is_empty());
+
+    let defaults = default_registry();
+    assert_eq!(defaults.len(), 10);
+    for expected in [
+        "FriedlanderBlast",
+        "ModalBank",
+        "ContactExciter",
+        "GameFeelMaster",
+        "utility.Oscillator",
+        "utility.Noise",
+        "utility.Filter",
+        "utility.Envelope",
+        "utility.Waveshaper",
+        "utility.ControlMix",
+    ] {
+        assert!(
+            defaults.contains(expected),
+            "default_registry() missing Phase 1 built-in `{expected}`"
+        );
+    }
 }
 
 #[test]

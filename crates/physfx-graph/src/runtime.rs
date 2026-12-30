@@ -477,6 +477,13 @@ impl CompiledGraph {
             .copy_from_slice(&self.initial_macro_values);
         self.macro_dirty.fill(false);
 
+        // Restore any dynamic params whose runtime values were mutated during playback
+        // BEFORE calling `node.dsp.reset()` so each node snaps internal smoothers and
+        // derived coefficients cleanly to initial values.
+        for &(node_idx, param_id, init_val) in &self.initial_dynamic_params {
+            let _ = self.nodes[node_idx].dsp.set_param_by_id(param_id, init_val);
+        }
+
         for node in &mut self.nodes {
             node.dsp.reset();
             node.event_cursor = 0;
@@ -503,11 +510,6 @@ impl CompiledGraph {
                     delay.reset();
                 }
             }
-        }
-
-        // Restore any dynamic params whose runtime values were mutated during playback.
-        for &(node_idx, param_id, init_val) in &self.initial_dynamic_params {
-            let _ = self.nodes[node_idx].dsp.set_param_by_id(param_id, init_val);
         }
 
         for out in &mut self.outputs {
