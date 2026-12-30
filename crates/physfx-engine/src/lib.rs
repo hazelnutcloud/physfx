@@ -2,6 +2,8 @@
 
 //! `physfx-engine`: High-level orchestrator facade shared by `physfx-cli` and `physfx-mcp`.
 
+pub mod analyze;
+pub mod batch;
 pub mod post_process;
 pub mod render;
 pub mod validate;
@@ -16,10 +18,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+pub use analyze::{AnalyzeFileRequest, analyze_audio_file};
+pub use batch::{
+    BatchReport, BatchRequest, BatchVariationSummary, render_batch, render_batch_with_registry,
+    sanitize_filename_stem,
+};
+pub use physfx_analysis::PlotOptions;
 pub use post_process::{ProcessedAudio, apply_post_process};
 pub use render::{
     RenderOutput, WrittenRenderFiles, render_patch, render_patch_with_registry, stem_output_path,
-    to_wav_bit_depth, write_render_outputs,
+    to_wav_bit_depth, write_render_outputs, write_render_plot, write_render_plot_with_options,
 };
 pub use validate::{
     ValidationReport, check_resource_limits, validate_patch, validate_patch_with_registry,
@@ -96,12 +104,16 @@ impl EngineError {
     }
 }
 
-/// Request contract for rendering a single patch (with optional macro overrides and stems).
+/// Request contract for rendering a single patch (with optional macro overrides, stems,
+/// seed override, variation index, and deterministic jitter application).
 #[derive(Clone, Debug, Default)]
 pub struct RenderRequest {
     pub macro_overrides: BTreeMap<String, f64>,
     pub stems: Vec<String>,
     pub analyze: bool,
+    pub seed_override: Option<u64>,
+    pub variation_index: u32,
+    pub apply_jitter: bool,
     pub limits: ResourceLimits,
 }
 

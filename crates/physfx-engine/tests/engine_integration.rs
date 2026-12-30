@@ -763,6 +763,7 @@ fn full_render_post_process_and_wav_metadata_roundtrip() {
         stems: vec!["dry".to_string(), "tail".to_string()],
         analyze: true,
         limits: ResourceLimits::default(),
+        ..RenderRequest::default()
     };
     let mut rendered =
         render_patch_with_registry(&patch, Some(raw.as_bytes()), &reg, &req).expect("render patch");

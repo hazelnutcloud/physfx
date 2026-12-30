@@ -6,13 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use physfx_analysis::{AnalyzeOptions, TelemetryReport};
+use physfx_analysis::{AnalyzeOptions, PlotOptions, TelemetryReport};
 use physfx_core::math::{FRAC_1_SQRT_2, round};
 use physfx_core::node::DspError;
 use physfx_core::signal::{AudioSlice, ChannelCount, DEFAULT_BLOCK_SIZE, SampleRate};
+use physfx_fx::propagation::{
+    ATMOSPHERIC_PROPAGATION_DESCRIPTOR, AtmosphericPropagationParams, compute_arrival_delay_s,
+};
 use physfx_graph::{
     BitDepth, CompileOptions, GraphError, NodeRegistry, Patch, PostProcessConfig, RuntimeError,
-    escape_json_pointer, suggest_nearest,
+    ValidatedPatch, escape_json_pointer, suggest_nearest,
 };
 use physfx_io::{BextMetadata, CueMarker, IoError, WavBitDepth, WavWriteOptions, sha256_hex};
 use serde::{Deserialize, Serialize};
@@ -36,6 +39,8 @@ pub struct RenderOutput {
     pub patch_sha256: String,
     pub seed: u64,
     pub resolved_macros: BTreeMap<String, f64>,
+    pub resolved_jitter_values: BTreeMap<String, f64>,
+    pub physical_arrival_delay_s: Option<f64>,
     pub telemetry: Option<TelemetryReport>,
 }
 
@@ -64,8 +69,6 @@ pub fn render_patch_with_registry(
     registry: &NodeRegistry,
     req: &RenderRequest,
 ) -> Result<RenderOutput, EngineError> {
-    let start_instant = Instant::now();
-
     // 1. Enforce ResourceLimits before validation/compilation.
     check_resource_limits(patch, &req.limits)?;
 
@@ -73,8 +76,29 @@ pub fn render_patch_with_registry(
     let validated = physfx_graph::validate_patch(patch, registry, &req.macro_overrides)?;
 
     // 3. Validate requested stem names against `patch.outputs` (Exit Code 3 on unknown stem).
+    let requested_stems = validate_requested_stems(patch, &req.stems)?;
+
+    // 4. Compute deterministic patch SHA-256 hash.
+    let patch_sha256 = compute_patch_sha256(patch, raw_source)?;
+
+    render_validated_patch(
+        patch,
+        &validated,
+        &requested_stems,
+        patch_sha256,
+        registry,
+        req,
+    )
+}
+
+/// Validates requested stem names against `patch.outputs` (returning Exit Code 3 with nearest
+/// typo suggestion on any unknown stem) and deduplicates them in deterministic sorted order.
+pub(crate) fn validate_requested_stems(
+    patch: &Patch,
+    stems: &[String],
+) -> Result<BTreeSet<String>, EngineError> {
     let mut requested_stems: BTreeSet<String> = BTreeSet::new();
-    for stem_name in &req.stems {
+    for stem_name in stems {
         if !patch.outputs.contains_key(stem_name) {
             let suggestion = suggest_nearest(stem_name, patch.outputs.keys().map(String::as_str));
             return Err(EngineError::Graph(GraphError::SchemaValidation {
@@ -85,24 +109,40 @@ pub fn render_patch_with_registry(
         }
         requested_stems.insert(stem_name.clone());
     }
+    Ok(requested_stems)
+}
 
-    // 4. Compute deterministic patch SHA-256 hash.
-    let patch_sha256 = compute_patch_sha256(patch, raw_source)?;
+/// Renders an already-validated [`Patch`] against an explicit [`NodeRegistry`], shared by
+/// single renders and parallel `rayon` batch variation workers.
+pub(crate) fn render_validated_patch(
+    patch: &Patch,
+    validated: &ValidatedPatch,
+    requested_stems: &BTreeSet<String>,
+    patch_sha256: String,
+    registry: &NodeRegistry,
+    req: &RenderRequest,
+) -> Result<RenderOutput, EngineError> {
+    let start_instant = Instant::now();
 
-    // 5. Compile graph with exact PDC latency alignment.
+    // 5. Compile graph with exact PDC latency alignment, seed override, and optional jitter.
     let compile_opts = CompileOptions {
         macro_overrides: req.macro_overrides.clone(),
-        variation_index: 0,
-        apply_jitter: false,
+        variation_index: req.variation_index,
+        apply_jitter: req.apply_jitter,
+        seed_override: req.seed_override,
         max_block_size: DEFAULT_BLOCK_SIZE,
     };
     let mut graph =
-        physfx_graph::compile_validated_graph(patch, &validated, registry, &compile_opts)?;
+        physfx_graph::compile_validated_graph(patch, validated, registry, &compile_opts)?;
 
     let sample_rate = graph.sample_rate();
     let target_channels = graph.channels();
     let pdc_total_latency_samples = graph.total_pdc_latency_samples();
+    let effective_seed = graph.effective_seed();
     let resolved_macros = graph.resolved_macros().clone();
+    let resolved_jitter_values = graph.resolved_jitter_values().clone();
+    let physical_arrival_delay_s =
+        compute_physical_arrival_delay_s(patch, graph.resolved_node_params());
 
     // 6. Compute exact target frame count and PDC warmup-drain frame count.
     let target_frames_f64 = round(patch.render.duration_s * sample_rate.as_f64());
@@ -130,18 +170,18 @@ pub fn render_patch_with_registry(
         Vec::with_capacity(requested_stems.len());
     for stem_name in requested_stems {
         let out_idx = graph
-            .output_index(&stem_name)
+            .output_index(stem_name)
             .expect("validated stem output index exists");
         let ch_count = validated
             .outputs
-            .get(&stem_name)
+            .get(stem_name)
             .expect("validated stem output spec exists")
             .channels
             .as_usize();
         let bufs = (0..ch_count)
             .map(|_| Vec::with_capacity(target_frames))
             .collect();
-        stem_collectors.push((stem_name, out_idx, bufs));
+        stem_collectors.push((stem_name.clone(), out_idx, bufs));
     }
 
     // 8. Render `target_frames + pdc` frames in `DEFAULT_BLOCK_SIZE` chunks, discarding the first
@@ -217,7 +257,7 @@ pub fn render_patch_with_registry(
             render_time_ms,
             pdc_total_latency_samples,
             trimmed_peak_time_ms: Some(main.trimmed_peak_time_s * 1000.0),
-            physical_arrival_delay_s: None,
+            physical_arrival_delay_s,
             measure_loop_seam: false,
         };
         Some(physfx_analysis::analyze_buffer(
@@ -237,8 +277,10 @@ pub fn render_patch_with_registry(
         pdc_total_latency_samples,
         render_time_ms,
         patch_sha256,
-        seed: patch.render.seed,
+        seed: effective_seed,
         resolved_macros,
+        resolved_jitter_values,
+        physical_arrival_delay_s,
         telemetry,
     })
 }
@@ -277,14 +319,14 @@ pub fn write_render_outputs(
     output_path: &Path,
 ) -> Result<WrittenRenderFiles, EngineError> {
     let wav_bit_depth = to_wav_bit_depth(output.bit_depth);
-    let dither_seed = patch.render.seed ^ WAV_DITHER_SEED_SALT;
+    let dither_seed = output.seed ^ WAV_DITHER_SEED_SALT;
 
     let bext = BextMetadata {
         description: patch.meta.description.clone(),
         originator: "physfx".to_string(),
         originator_reference: patch.meta.name.clone(),
         patch_sha256: output.patch_sha256.clone(),
-        seed: patch.render.seed,
+        seed: output.seed,
     };
 
     let main_frames = output.main.frames();
@@ -347,7 +389,70 @@ pub fn write_render_outputs(
     })
 }
 
-fn compute_patch_sha256(patch: &Patch, raw_source: Option<&[u8]>) -> Result<String, EngineError> {
+/// Renders and writes a deterministic waveform + log-frequency spectrogram PNG for a
+/// completed [`RenderOutput`] using default [`PlotOptions`].
+pub fn write_render_plot(output: &RenderOutput, path: &Path) -> Result<(), EngineError> {
+    write_render_plot_with_options(output, path, &PlotOptions::default())
+}
+
+/// Renders and writes a deterministic waveform + log-frequency spectrogram PNG for a
+/// completed [`RenderOutput`] using explicit [`PlotOptions`].
+pub fn write_render_plot_with_options(
+    output: &RenderOutput,
+    path: &Path,
+    options: &PlotOptions,
+) -> Result<(), EngineError> {
+    let slices = output.main.as_slices();
+    physfx_analysis::write_spectrogram_png(path, &slices, output.sample_rate, options)?;
+    Ok(())
+}
+
+fn compute_physical_arrival_delay_s(
+    patch: &Patch,
+    resolved_node_params: &BTreeMap<String, BTreeMap<String, f64>>,
+) -> Option<f64> {
+    let defaults = AtmosphericPropagationParams::default();
+    let mut max_delay: Option<f64> = None;
+
+    for (node_id, inst) in &patch.nodes {
+        if inst.node_type != ATMOSPHERIC_PROPAGATION_DESCRIPTOR.type_name {
+            continue;
+        }
+        let params = resolved_node_params.get(node_id);
+        let distance_m = params
+            .and_then(|p| p.get("distance_m"))
+            .copied()
+            .unwrap_or(defaults.distance_m);
+        let source_height_m = params
+            .and_then(|p| p.get("source_height_m"))
+            .copied()
+            .unwrap_or(defaults.source_height_m);
+        let listener_height_m = params
+            .and_then(|p| p.get("listener_height_m"))
+            .copied()
+            .unwrap_or(defaults.listener_height_m);
+        let temp_c = params
+            .and_then(|p| p.get("temp_c"))
+            .copied()
+            .unwrap_or(defaults.temp_c);
+
+        let delay_s =
+            compute_arrival_delay_s(distance_m, source_height_m, listener_height_m, temp_c);
+        if delay_s.is_finite() {
+            max_delay = Some(match max_delay {
+                Some(prev) if prev >= delay_s => prev,
+                _ => delay_s,
+            });
+        }
+    }
+
+    max_delay
+}
+
+pub(crate) fn compute_patch_sha256(
+    patch: &Patch,
+    raw_source: Option<&[u8]>,
+) -> Result<String, EngineError> {
     match raw_source {
         Some(bytes) => Ok(sha256_hex(bytes)),
         None => {
