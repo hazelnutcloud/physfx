@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use physfx_core::math::{TAU, sin};
+use physfx_analysis::{AnalyzeOptions, analyze_buffer};
+use physfx_core::math::{TAU, db_to_lin, fabs, lin_to_db, sin, spl_to_pa, sqrt};
 use physfx_core::node::DspNode;
 use physfx_core::signal::{ChannelCount, SampleRate};
 use physfx_engine::{
@@ -1035,4 +1036,467 @@ fn analyze_audio_file_resamples_44100_reference_to_48000_target_and_writes_diff_
     assert_eq!(err_missing.exit_code(), ExitStatusCode::IoOrRuntime);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Calibrated `PressurePa -> LineDbfs` stem conversion, attenuate-only peak
+//    headroom guard, smooth stem tail fade-out, `LineDbfs` passthrough, and
+//    per-stem peak cue markers
+// ---------------------------------------------------------------------------
+
+fn buffer_peak_sample_and_abs(channels: &[Vec<f32>]) -> (usize, f64) {
+    let frames = channels.first().map_or(0, Vec::len);
+    let mut peak_idx = 0usize;
+    let mut peak_abs = 0.0f64;
+    for i in 0..frames {
+        let mut frame_max = 0.0f64;
+        for ch in channels {
+            let v = ch[i] as f64;
+            if v.is_finite() {
+                let mag = fabs(v);
+                if mag > frame_max {
+                    frame_max = mag;
+                }
+            }
+        }
+        if frame_max > peak_abs {
+            peak_abs = frame_max;
+            peak_idx = i;
+        }
+    }
+    (peak_idx, peak_abs)
+}
+
+fn segment_rms_lin(channels: &[Vec<f32>], start: usize, end: usize) -> f64 {
+    let count = end.saturating_sub(start) * channels.len();
+    if count == 0 {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0f64;
+    for ch in channels {
+        for &s in &ch[start..end] {
+            let v = s as f64;
+            sum_sq += v * v;
+        }
+    }
+    sqrt(sum_sq / (count as f64))
+}
+
+fn peak_windowed_rms_lin(channels: &[Vec<f32>], start: usize, end: usize, win_len: usize) -> f64 {
+    let total = end.saturating_sub(start);
+    if channels.is_empty() || total == 0 {
+        return 0.0;
+    }
+    let w = win_len.max(1).min(total);
+    let ch_count = channels.len() as f64;
+    let frame_energy = |idx: usize| -> f64 {
+        let mut e = 0.0f64;
+        for ch in channels {
+            let v = ch[idx] as f64;
+            e += v * v;
+        }
+        e / ch_count
+    };
+
+    let mut sum = 0.0f64;
+    for i in start..(start + w) {
+        sum += frame_energy(i);
+    }
+    let mut best = sum;
+    for i in (start + w)..end {
+        sum += frame_energy(i) - frame_energy(i - w);
+        if sum > best {
+            best = sum;
+        }
+    }
+    sqrt((best / (w as f64)).max(0.0))
+}
+
+#[test]
+fn assault_rifle_556_downrange_stems_are_calibrated_unclipped_and_preserve_blast_dominance() {
+    let preset_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../presets/assault_rifle_556_downrange.physfx.json");
+    let raw = std::fs::read_to_string(&preset_path).expect("read assault_rifle_556_downrange");
+    let patch: Patch = parse_patch_json(&raw).expect("parse assault_rifle_556_downrange");
+
+    let req = RenderRequest {
+        stems: vec!["dry".to_string(), "mech".to_string(), "tail".to_string()],
+        analyze: true,
+        ..RenderRequest::default()
+    };
+    let mut rendered =
+        render_patch(&patch, Some(raw.as_bytes()), &req).expect("render assault rifle preset");
+
+    let dir = unique_temp_dir("rifle_stems_cal");
+    let main_path = dir.join("rifle.wav");
+    let written = write_render_outputs(&patch, &mut rendered, &main_path).expect("write wavs");
+
+    let main_decoded = read_audio_file(&written.main_path).expect("decode main wav");
+    let sr_f64 = main_decoded.sample_rate.as_f64();
+
+    let mut stem_cue_offsets = BTreeMap::new();
+    for stem_name in ["dry", "mech", "tail"] {
+        let stem_path = written
+            .stem_paths
+            .get(stem_name)
+            .expect("expected exported stem path");
+        let decoded = read_audio_file(stem_path).expect("decode stem wav");
+        assert_eq!(
+            decoded.frames(),
+            main_decoded.frames(),
+            "stem `{stem_name}` must stay frame-aligned with main"
+        );
+
+        // Zero NaN/Inf, non-silent, and zero clipped samples (`max_abs <= 0.90`, <= -0.9 dBFS).
+        for ch in &decoded.planes {
+            for &s in ch {
+                assert!(
+                    s.is_finite(),
+                    "stem `{stem_name}` contains non-finite sample"
+                );
+            }
+        }
+        let (_, max_abs) = buffer_peak_sample_and_abs(&decoded.planes);
+        assert!(
+            max_abs >= 1.0e-5,
+            "stem `{stem_name}` unexpectedly silent (max_abs={max_abs})"
+        );
+        assert!(
+            max_abs <= 0.90,
+            "stem `{stem_name}` clipped or exceeded -0.9 dBFS ceiling (max_abs={max_abs})"
+        );
+
+        // Also confirm via `physfx_analysis::analyze_buffer` sanity report.
+        let slices = decoded.as_slices();
+        let report = analyze_buffer(&slices, decoded.sample_rate, &AnalyzeOptions::default())
+            .expect("analyze stem");
+        assert!(!report.sanity.has_nan_or_inf, "stem `{stem_name}` NaN/Inf");
+        assert!(!report.sanity.is_silent, "stem `{stem_name}` silent");
+        assert_eq!(
+            report.sanity.clipped_samples, 0,
+            "stem `{stem_name}` must have 0 clipped samples"
+        );
+
+        // Smooth half-cosine tail fade-out ends cleanly at zero (no click on trim boundary).
+        for (ch_idx, ch) in decoded.planes.iter().enumerate() {
+            let last = *ch.last().expect("non-empty channel");
+            assert!(
+                fabs(last as f64) < 1.0e-4,
+                "stem `{stem_name}` ch {ch_idx} tail did not fade smoothly to 0 (last={last})"
+            );
+        }
+
+        // Stem WAV `cue ` peak marker matches the stem's own peak sample offset.
+        let wav_bytes = std::fs::read(stem_path).expect("read stem wav bytes");
+        let wav_info = inspect_wav_chunks(&wav_bytes).expect("inspect stem wav chunks");
+        assert_eq!(wav_info.cue_points.len(), 1);
+        assert_eq!(wav_info.labels.len(), 1);
+        assert_eq!(wav_info.labels[0].label, "peak");
+        let (expected_stem_peak_idx, _) =
+            buffer_peak_sample_and_abs(rendered.stems.get(stem_name).expect("rendered stem"));
+        assert_eq!(
+            wav_info.cue_points[0].sample_offset, expected_stem_peak_idx as u32,
+            "stem `{stem_name}` cue marker should point to its own peak sample"
+        );
+        stem_cue_offsets.insert(stem_name, wav_info.cue_points[0].sample_offset);
+    }
+
+    // Verify `dry` preserves true blast + N-wave transient dominance over the late tail:
+    // peak RMS in 0..150 ms must exceed late tail RMS (> 500 ms) by at least +15 dB.
+    let dry_decoded =
+        read_audio_file(written.stem_paths.get("dry").unwrap()).expect("decode dry wav");
+    let early_end = ((0.150 * sr_f64) as usize).min(dry_decoded.frames());
+    let late_start = (0.500 * sr_f64) as usize;
+    assert!(
+        dry_decoded.frames() > late_start + 480,
+        "expected dry stem duration > 510 ms, got {} frames",
+        dry_decoded.frames()
+    );
+
+    let win_10ms = (0.010 * sr_f64) as usize;
+    let early_peak_rms = peak_windowed_rms_lin(&dry_decoded.planes, 0, early_end, win_10ms);
+    let late_tail_rms = segment_rms_lin(&dry_decoded.planes, late_start, dry_decoded.frames());
+    let dominance_db = lin_to_db(early_peak_rms) - lin_to_db(late_tail_rms);
+    assert!(
+        dominance_db >= 15.0,
+        "dry blast/N-wave peak RMS (0..150 ms: {:.2} dBFS) must exceed late tail (> 500 ms: {:.2} dBFS) by >= +15 dB, got {dominance_db:.2} dB",
+        lin_to_db(early_peak_rms),
+        lin_to_db(late_tail_rms)
+    );
+
+    // Overall 0..150 ms segment RMS should also strongly dominate late tail RMS.
+    let early_seg_rms = segment_rms_lin(&dry_decoded.planes, 0, early_end);
+    let seg_dominance_db = lin_to_db(early_seg_rms) - lin_to_db(late_tail_rms);
+    assert!(
+        seg_dominance_db >= 15.0,
+        "dry 0..150 ms segment RMS ({:.2} dBFS) should exceed late tail (> 500 ms: {:.2} dBFS) by >= +15 dB, got {seg_dominance_db:.2} dB",
+        lin_to_db(early_seg_rms),
+        lin_to_db(late_tail_rms)
+    );
+
+    // Distinct stems have genuinely distinct peak offsets (e.g. `mech` peaks at bolt return/strike,
+    // while `dry` peaks at downrange N-wave / blast arrival).
+    assert_ne!(
+        stem_cue_offsets.get("dry"),
+        stem_cue_offsets.get("mech"),
+        "dry and mech stems should carry their own distinct peak cue offsets"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stem_calibration_attenuate_only_preserves_quiet_pressure_and_line_dbfs_stems() {
+    // Patch with:
+    // - `osc_quiet`: 10 Pa PressurePa (< ceiling_lin * ref_pa = 0.891 * 200 = 178.25 Pa) -> exact 10/200 = 0.05 (NO boost!)
+    // - `osc_loud`: 1000 Pa PressurePa (> ceiling_lin * ref_pa) -> attenuated cleanly to ceiling_lin (~0.89125)
+    // - `a_unused_master`: GameFeelMaster at 100 dB SPL (must NOT override `z_main_master` feeding `main`!)
+    // - `z_main_master`: GameFeelMaster at 140 dB SPL (ref_pa = 200 Pa) feeding `main` AND `line_stem` (`LineDbfs`)
+    let raw = json!({
+        "schema_version": "2.0",
+        "meta": {
+            "name": "stem_domain_calibration_test",
+            "category": "test",
+            "description": "Verifies quiet PressurePa calibration, loud headroom guard, LineDbfs passthrough, and master selection"
+        },
+        "render": {
+            "sample_rate": 48000,
+            "channels": 2,
+            "bit_depth": "pcm24",
+            "duration_s": 0.10,
+            "seed": 17,
+            "post_process": {
+                "trim_leading_silence": false,
+                "auto_trim_tail_db": null,
+                "tail_fade_out_ms": 10.0,
+                "normalize": null
+            }
+        },
+        "nodes": {
+            "osc_quiet": {
+                "type": "utility.Oscillator",
+                "config": { "waveform": "Sine", "oversample_factor": 1 },
+                "params": { "freq_hz": 400.0, "amplitude_pa": 10.0 }
+            },
+            "osc_loud": {
+                "type": "utility.Oscillator",
+                "config": { "waveform": "Sine", "oversample_factor": 1 },
+                "params": { "freq_hz": 400.0, "amplitude_pa": 1000.0 }
+            },
+            "a_unused_master": {
+                "type": "GameFeelMaster",
+                "config": { "oversample_factor": 1, "lookahead_ms": 1.0 },
+                "params": { "mic_sensitivity_spl_db": 100.0, "true_peak_dbtp": -1.0 }
+            },
+            "z_main_master": {
+                "type": "GameFeelMaster",
+                "config": { "oversample_factor": 1, "lookahead_ms": 1.0 },
+                "params": {
+                    "mic_sensitivity_spl_db": 140.0,
+                    "mic_overload": 0.0,
+                    "transient_attack": 0.0,
+                    "sub_punch_db": 0.0,
+                    "true_peak_dbtp": -1.0
+                }
+            }
+        },
+        "connections": [
+            { "from": "osc_quiet.out", "to": "a_unused_master.in", "gain_db": 0.0 },
+            { "from": "osc_loud.out", "to": "z_main_master.in", "gain_db": 0.0 }
+        ],
+        "outputs": {
+            "main": "z_main_master.out",
+            "quiet_pa": "osc_quiet.out",
+            "loud_pa": "osc_loud.out",
+            "line_stem": "z_main_master.out",
+            "alt_line_stem": "a_unused_master.out"
+        }
+    })
+    .to_string();
+
+    let patch: Patch = parse_patch_json(&raw).expect("parse stem calibration patch");
+    let req = RenderRequest {
+        stems: vec![
+            "quiet_pa".to_string(),
+            "loud_pa".to_string(),
+            "line_stem".to_string(),
+            "alt_line_stem".to_string(),
+        ],
+        ..RenderRequest::default()
+    };
+    let rendered = render_patch(&patch, Some(raw.as_bytes()), &req).expect("render");
+
+    let ref_pa = spl_to_pa(140.0); // 200.0 Pa from `z_main_master`
+    let ceiling_lin = db_to_lin(-1.0); // default -1.0 dBFS ceiling (~0.89125)
+
+    // 1. Quiet `PressurePa` stem is scaled by exact `1 / ref_pa` (10 / 200 = 0.05), NEVER boosted!
+    let quiet_buf = rendered.stems.get("quiet_pa").expect("quiet_pa stem");
+    let (_, quiet_peak) = buffer_peak_sample_and_abs(quiet_buf);
+    let expected_quiet_peak = 10.0 / ref_pa;
+    assert!(
+        (quiet_peak - expected_quiet_peak).abs() < 5.0e-4,
+        "quiet PressurePa stem must scale by 1/ref_pa ({expected_quiet_peak:.5}) without boosting, got {quiet_peak:.5}"
+    );
+    assert!(
+        quiet_peak < 0.1,
+        "quiet PressurePa stem must NOT be boosted toward 0 dBFS, got {quiet_peak}"
+    );
+    assert!(
+        fabs(*quiet_buf[0].last().unwrap() as f64) < 1.0e-6,
+        "quiet_pa stem must receive smooth tail fade-out"
+    );
+
+    // 2. Loud `PressurePa` stem is attenuated cleanly to `ceiling_lin` (~0.89125), 0 clipping.
+    let loud_buf = rendered.stems.get("loud_pa").expect("loud_pa stem");
+    let (_, loud_peak) = buffer_peak_sample_and_abs(loud_buf);
+    assert!(
+        (loud_peak - ceiling_lin).abs() < 5.0e-4,
+        "loud PressurePa stem should be peak-guarded to ceiling_lin ({ceiling_lin:.5}), got {loud_peak:.5}"
+    );
+    assert!(loud_peak <= 0.90);
+    assert!(
+        fabs(*loud_buf[0].last().unwrap() as f64) < 1.0e-6,
+        "loud_pa stem must receive smooth tail fade-out"
+    );
+
+    // 3. `LineDbfs` stem outputs are NOT double-scaled by `1 / ref_pa`!
+    //    With `normalize: None` and matching stereo channels, `line_stem` (`z_main_master.out`)
+    //    must match `main` (`z_main_master.out`) identically!
+    let line_buf = rendered.stems.get("line_stem").expect("line_stem");
+    assert_eq!(
+        line_buf, &rendered.main.channels,
+        "LineDbfs stem must not be double-scaled by 1/ref_pa and must match main (trim + tail fade)"
+    );
+    let (_, line_peak) = buffer_peak_sample_and_abs(line_buf);
+    assert!(
+        line_peak > 0.5 && line_peak <= 0.95,
+        "LineDbfs stem should remain at full line level (not attenuated by 1/200), got {line_peak}"
+    );
+
+    // Secondary `LineDbfs` output (`a_unused_master.out`) is also untouched by `1 / ref_pa`.
+    let alt_line_buf = rendered.stems.get("alt_line_stem").expect("alt_line_stem");
+    let (_, alt_line_peak) = buffer_peak_sample_and_abs(alt_line_buf);
+    assert!(
+        alt_line_peak > 0.5 && alt_line_peak <= 0.95,
+        "alt LineDbfs stem should remain at full line level, got {alt_line_peak}"
+    );
+
+    // 4. Patch with NO `GameFeelMaster` falls back to default 140.0 dB SPL (ref_pa = 200.0 Pa),
+    //    and respects explicit `normalize.true_peak_ceiling_dbtp` for the headroom guard.
+    let no_master_raw = json!({
+        "schema_version": "2.0",
+        "meta": { "name": "no_master_stem_cal", "category": "test" },
+        "render": {
+            "sample_rate": 48000,
+            "channels": 1,
+            "duration_s": 0.05,
+            "seed": 3,
+            "post_process": {
+                "trim_leading_silence": false,
+                "auto_trim_tail_db": null,
+                "tail_fade_out_ms": 5.0,
+                "normalize": {
+                    "mode": "peak_dbtp",
+                    "target_dbfs": -3.0,
+                    "true_peak_ceiling_dbtp": -3.0
+                }
+            }
+        },
+        "nodes": {
+            "osc_quiet": {
+                "type": "utility.Oscillator",
+                "config": { "waveform": "Sine", "oversample_factor": 1 },
+                "params": { "freq_hz": 400.0, "amplitude_pa": 20.0 }
+            },
+            "osc_loud": {
+                "type": "utility.Oscillator",
+                "config": { "waveform": "Sine", "oversample_factor": 1 },
+                "params": { "freq_hz": 400.0, "amplitude_pa": 2000.0 }
+            }
+        },
+        "connections": [],
+        "outputs": {
+            "main": "osc_quiet.out",
+            "quiet": "osc_quiet.out",
+            "loud": "osc_loud.out"
+        }
+    })
+    .to_string();
+    let no_master_patch: Patch = parse_patch_json(&no_master_raw).expect("parse no_master");
+    let no_master_out = render_patch(
+        &no_master_patch,
+        None,
+        &RenderRequest {
+            stems: vec!["quiet".to_string(), "loud".to_string()],
+            ..RenderRequest::default()
+        },
+    )
+    .expect("render no_master");
+
+    let (_, nm_quiet_peak) = buffer_peak_sample_and_abs(no_master_out.stems.get("quiet").unwrap());
+    let expected_nm_quiet = 20.0 / spl_to_pa(140.0); // 0.10
+    assert!(
+        (nm_quiet_peak - expected_nm_quiet).abs() < 5.0e-4,
+        "without GameFeelMaster, quiet PressurePa stem should default to 140 dB SPL ({expected_nm_quiet:.5}), got {nm_quiet_peak:.5}"
+    );
+    let (_, nm_loud_peak) = buffer_peak_sample_and_abs(no_master_out.stems.get("loud").unwrap());
+    let expected_nm_ceiling = db_to_lin(-3.0);
+    assert!(
+        (nm_loud_peak - expected_nm_ceiling).abs() < 5.0e-4,
+        "loud PressurePa stem should respect post_process true_peak_ceiling_dbtp=-3.0 ({expected_nm_ceiling:.5}), got {nm_loud_peak:.5}"
+    );
+
+    // 5. Fallback to first `GameFeelMaster` in `BTreeMap` order when `main` is not a `GameFeelMaster`.
+    let fallback_master_raw = json!({
+        "schema_version": "2.0",
+        "meta": { "name": "fallback_master_order", "category": "test" },
+        "render": {
+            "sample_rate": 48000,
+            "channels": 1,
+            "duration_s": 0.05,
+            "seed": 5
+        },
+        "nodes": {
+            "osc": {
+                "type": "utility.Oscillator",
+                "config": { "waveform": "Sine", "oversample_factor": 1 },
+                "params": { "freq_hz": 400.0, "amplitude_pa": 10.0 }
+            },
+            "a_first_master": {
+                "type": "GameFeelMaster",
+                "config": { "oversample_factor": 1, "lookahead_ms": 1.0 },
+                "params": { "mic_sensitivity_spl_db": 120.0 }
+            },
+            "z_second_master": {
+                "type": "GameFeelMaster",
+                "config": { "oversample_factor": 1, "lookahead_ms": 1.0 },
+                "params": { "mic_sensitivity_spl_db": 160.0 }
+            }
+        },
+        "connections": [
+            { "from": "osc.out", "to": "a_first_master.in" },
+            { "from": "osc.out", "to": "z_second_master.in" }
+        ],
+        "outputs": {
+            "main": "osc.out",
+            "osc_stem": "osc.out"
+        }
+    })
+    .to_string();
+    let fb_patch: Patch = parse_patch_json(&fallback_master_raw).expect("parse fallback");
+    let fb_out = render_patch(
+        &fb_patch,
+        None,
+        &RenderRequest {
+            stems: vec!["osc_stem".to_string()],
+            ..RenderRequest::default()
+        },
+    )
+    .expect("render fallback");
+    let (_, fb_peak) = buffer_peak_sample_and_abs(fb_out.stems.get("osc_stem").unwrap());
+    let expected_fb_peak = 10.0 / spl_to_pa(120.0); // 10 / 20 = 0.50
+    assert!(
+        (fb_peak - expected_fb_peak).abs() < 5.0e-4,
+        "when main is not a GameFeelMaster, must pick first GameFeelMaster in BTreeMap order ({expected_fb_peak:.5}), got {fb_peak:.5}"
+    );
 }

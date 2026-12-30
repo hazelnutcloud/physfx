@@ -7,9 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use physfx_analysis::{AnalyzeOptions, PlotOptions, TelemetryReport};
-use physfx_core::math::{FRAC_1_SQRT_2, round};
+use physfx_core::math::{FRAC_1_SQRT_2, clamp, db_to_lin, round, spl_to_pa};
 use physfx_core::node::DspError;
-use physfx_core::signal::{AudioSlice, ChannelCount, DEFAULT_BLOCK_SIZE, SampleRate};
+use physfx_core::signal::{
+    AudioSlice, ChannelCount, DEFAULT_BLOCK_SIZE, PortDirection, SampleRate, SignalDomain,
+};
+use physfx_fx::mastering::{GAME_FEEL_MASTER_DESCRIPTOR, GameFeelMasterParams};
 use physfx_fx::propagation::{
     ATMOSPHERIC_PROPAGATION_DESCRIPTOR, AtmosphericPropagationParams, compute_arrival_delay_s,
 };
@@ -20,7 +23,9 @@ use physfx_graph::{
 use physfx_io::{BextMetadata, CueMarker, IoError, WavBitDepth, WavWriteOptions, sha256_hex};
 use serde::{Deserialize, Serialize};
 
-use crate::post_process::{ProcessedAudio, apply_post_process};
+use crate::post_process::{
+    ProcessedAudio, apply_linear_gain, apply_post_process, apply_tail_fade_out, find_peak_sample,
+};
 use crate::validate::check_resource_limits;
 use crate::{EngineError, RenderRequest};
 
@@ -233,10 +238,21 @@ pub(crate) fn render_validated_patch(
         });
     let main = apply_post_process(main_channels, sample_rate, &pp_cfg)?;
 
-    // 10. Keep all requested stems sample-aligned with main's trim window.
+    // 10. Keep all requested stems sample-aligned with main's trim window, apply the same
+    //     smooth half-cosine tail fade-out, and convert `PressurePa` stems to peak-safe `LineDbfs`.
+    let mic_sensitivity_spl_db =
+        resolve_reference_mic_sensitivity_spl_db(patch, graph.resolved_node_params());
+    let ref_pa = spl_to_pa(mic_sensitivity_spl_db);
+    let ceiling_db = pp_cfg
+        .normalize
+        .as_ref()
+        .and_then(|n| n.true_peak_ceiling_dbtp)
+        .unwrap_or(-1.0);
+    let ceiling_lin = clamp(db_to_lin(ceiling_db), 1.0e-12, 1.0);
+
     let mut stems = BTreeMap::new();
     for (stem_name, _, stem_bufs) in stem_collectors {
-        let aligned = if main.trim_start_sample == 0 && main.trim_end_sample == target_frames {
+        let mut aligned = if main.trim_start_sample == 0 && main.trim_end_sample == target_frames {
             stem_bufs
         } else {
             stem_bufs
@@ -244,6 +260,10 @@ pub(crate) fn render_validated_patch(
                 .map(|ch| ch[main.trim_start_sample..main.trim_end_sample].to_vec())
                 .collect()
         };
+        apply_tail_fade_out(&mut aligned, sample_rate, pp_cfg.tail_fade_out_ms);
+        if resolve_output_domain(patch, registry, &stem_name) == Some(SignalDomain::PressurePa) {
+            calibrate_pressure_stem(&mut aligned, ref_pa, ceiling_lin);
+        }
         stems.insert(stem_name, aligned);
     }
 
@@ -358,8 +378,13 @@ pub fn write_render_outputs(
         let stem_path = stem_output_path(output_path, stem_name);
         let stem_channels = channel_count_from_len(stem_bufs.len())?;
         let stem_frames = stem_bufs.first().map_or(0, Vec::len);
-        let stem_peak_sample =
-            main_peak_sample.min(u32::try_from(stem_frames.saturating_sub(1)).unwrap_or(u32::MAX));
+        let (stem_peak_idx, _) = find_peak_sample(stem_bufs);
+        let stem_peak_sample = u32::try_from(stem_peak_idx.min(stem_frames.saturating_sub(1)))
+            .map_err(|_| {
+                EngineError::Io(IoError::InvalidInput(
+                    "cue marker peak sample offset exceeds WAV u32 limit".to_string(),
+                ))
+            })?;
 
         let stem_opts = WavWriteOptions {
             sample_rate: output.sample_rate,
@@ -405,6 +430,84 @@ pub fn write_render_plot_with_options(
     let slices = output.main.as_slices();
     physfx_analysis::write_spectrogram_png(path, &slices, output.sample_rate, options)?;
     Ok(())
+}
+
+fn resolve_output_domain(
+    patch: &Patch,
+    registry: &NodeRegistry,
+    output_name: &str,
+) -> Option<SignalDomain> {
+    let endpoint = patch.outputs.get(output_name)?;
+    let (node_id, port_name) = endpoint.split_once('.')?;
+    let node = patch.nodes.get(node_id)?;
+    let info = registry.schema_info(&node.node_type)?;
+    info.descriptor
+        .ports
+        .iter()
+        .find(|p| p.name == port_name && p.direction == PortDirection::Output)
+        .map(|p| p.domain)
+}
+
+fn resolve_reference_mic_sensitivity_spl_db(
+    patch: &Patch,
+    resolved_node_params: &BTreeMap<String, BTreeMap<String, f64>>,
+) -> f64 {
+    let default_spl_db = GameFeelMasterParams::default().mic_sensitivity_spl_db;
+
+    let main_master_id = patch
+        .outputs
+        .get("main")
+        .and_then(|endpoint| endpoint.split_once('.'))
+        .map(|(node_id, _)| node_id)
+        .filter(|&node_id| {
+            patch
+                .nodes
+                .get(node_id)
+                .is_some_and(|n| n.node_type == GAME_FEEL_MASTER_DESCRIPTOR.type_name)
+        });
+
+    let master_node_id = main_master_id.or_else(|| {
+        patch
+            .nodes
+            .iter()
+            .find(|(_, inst)| inst.node_type == GAME_FEEL_MASTER_DESCRIPTOR.type_name)
+            .map(|(node_id, _)| node_id.as_str())
+    });
+
+    let spl_db = master_node_id
+        .and_then(|node_id| resolved_node_params.get(node_id))
+        .and_then(|params| params.get("mic_sensitivity_spl_db"))
+        .copied()
+        .unwrap_or(default_spl_db);
+
+    if spl_db.is_finite() {
+        spl_db
+    } else {
+        default_spl_db
+    }
+}
+
+/// Converts a calibrated `SignalDomain::PressurePa` stem buffer to `LineDbfs` using `1 / ref_pa`
+/// and applies an attenuate-only peak-safe headroom guard against `ceiling_lin` so integer PCM
+/// exports never hard-clip while naturally quieter stems retain their exact mic-calibrated level.
+fn calibrate_pressure_stem(channels: &mut [Vec<f32>], ref_pa: f64, ceiling_lin: f64) {
+    if channels.is_empty() || !ref_pa.is_finite() || ref_pa <= 0.0 {
+        return;
+    }
+
+    let inv_ref_pa = 1.0 / ref_pa;
+    let (_, max_pa) = find_peak_sample(channels);
+    if !max_pa.is_finite() || max_pa == 0.0 {
+        return;
+    }
+
+    let scaled_peak = max_pa * inv_ref_pa;
+    let gain = if scaled_peak > ceiling_lin {
+        ceiling_lin / max_pa
+    } else {
+        inv_ref_pa
+    };
+    apply_linear_gain(channels, gain);
 }
 
 fn compute_physical_arrival_delay_s(

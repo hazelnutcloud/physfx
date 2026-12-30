@@ -103,16 +103,8 @@ pub fn apply_post_process(
         }
     }
 
-    let trimmed_len = channels[0].len();
-
     // 4. Optional smooth half-cosine tail fade-out: 0.5 * (1 + cos(pi * t)).
-    if let Some(fade_ms) = cfg.tail_fade_out_ms
-        && fade_ms > 0.0
-    {
-        let requested_samples = round(fade_ms * 1.0e-3 * sr_f64) as usize;
-        let fade_samples = requested_samples.max(1).min(trimmed_len);
-        apply_half_cosine_fade_out(&mut channels, fade_samples);
-    }
+    apply_tail_fade_out(&mut channels, sample_rate, cfg.tail_fade_out_ms);
 
     // 5. Optional offline loudness/peak normalization with strict true-peak ceiling enforcement.
     let applied_gain_db = if let Some(norm_cfg) = &cfg.normalize {
@@ -264,6 +256,24 @@ fn find_last_above(channels: &[Vec<f32>], start: usize, end: usize, thresh: f64)
         .find(|&i| frame_max_abs(channels, i) >= thresh)
 }
 
+/// Applies the optional smooth half-cosine tail fade-out (`0.5 * (1 + cos(pi * t))`)
+/// over the final `tail_fade_out_ms` milliseconds of a planar audio buffer.
+pub(crate) fn apply_tail_fade_out(
+    channels: &mut [Vec<f32>],
+    sample_rate: SampleRate,
+    tail_fade_out_ms: Option<f64>,
+) {
+    if let Some(fade_ms) = tail_fade_out_ms
+        && fade_ms > 0.0
+        && let Some(trimmed_len) = channels.first().map(Vec::len)
+        && trimmed_len > 0
+    {
+        let requested_samples = round(fade_ms * 1.0e-3 * sample_rate.as_f64()) as usize;
+        let fade_samples = requested_samples.max(1).min(trimmed_len);
+        apply_half_cosine_fade_out(channels, fade_samples);
+    }
+}
+
 fn apply_half_cosine_fade_out(channels: &mut [Vec<f32>], fade_samples: usize) {
     if fade_samples == 0 || channels.is_empty() {
         return;
@@ -290,7 +300,7 @@ fn apply_half_cosine_fade_out(channels: &mut [Vec<f32>], fade_samples: usize) {
     }
 }
 
-fn apply_linear_gain(channels: &mut [Vec<f32>], gain_lin: f64) {
+pub(crate) fn apply_linear_gain(channels: &mut [Vec<f32>], gain_lin: f64) {
     for ch in channels {
         for sample in ch.iter_mut() {
             *sample = ((*sample as f64) * gain_lin) as f32;
