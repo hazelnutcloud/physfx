@@ -1,0 +1,151 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "heli_rotor",
+    "category": "engine.rotor",
+    "description": "Twin-rotor helicopter combining 4-blade main RotorBladeBank (FW-H loading/thickness pulses and descent BVI slap) with 5:1 gearbox-locked tail RotorBladeBank through SpatialPanner, OutdoorTerrain space, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.0,
+    "seed": 32004,
+    "post_process": {
+      "trim_leading_silence": false,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "rpm": {
+      "default": 320.0,
+      "min": 120.0,
+      "max": 600.0,
+      "unit": "rpm",
+      "description": "Main rotor shaft rotational speed (tail rotor locks at exact 5:1 gearbox ratio)"
+    },
+    "descent_rate_mps": {
+      "default": 4.0,
+      "min": -15.0,
+      "max": 15.0,
+      "unit": "m/s",
+      "description": "Vertical descent rate driving Blade-Vortex Interaction (BVI) impulsive slap"
+    },
+    "collective_pitch_deg": {
+      "default": 10.5,
+      "min": 2.0,
+      "max": 22.0,
+      "unit": "deg",
+      "description": "Main rotor collective blade pitch scaling aerodynamic lift loading and wake wash"
+    },
+    "bvi_intensity": {
+      "default": 0.65,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Intensity of descent-coupled Blade-Vortex Interaction (BVI) impulsive slap"
+    }
+  },
+  "nodes": {
+    "main_rotor": {
+      "type": "RotorBladeBank",
+      "config": {
+        "blade_count": 4,
+        "blade_radius_m": 5.5
+      },
+      "params": {
+        "rpm": "macros.rpm",
+        "collective_pitch_deg": "macros.collective_pitch_deg",
+        "airspeed_mps": 45.0,
+        "descent_rate_mps": "macros.descent_rate_mps",
+        "bvi_intensity": "macros.bvi_intensity"
+      }
+    },
+    "tail_rotor": {
+      "type": "RotorBladeBank",
+      "config": {
+        "blade_count": 4,
+        "blade_radius_m": 1.05
+      },
+      "params": {
+        "rpm": "5.0 * macros.rpm",
+        "collective_pitch_deg": 8.0,
+        "airspeed_mps": 45.0,
+        "descent_rate_mps": 0.0,
+        "bvi_intensity": 0.0
+      }
+    },
+    "pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": -8.0,
+        "width": 1.1
+      }
+    },
+    "outdoor_space": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "OutdoorTerrain",
+        "terrain_preset": "open_valley"
+      },
+      "params": {
+        "wall_absorption": 0.35,
+        "rt60_s": 0.85,
+        "early_mix": 0.3,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 124.0,
+        "mic_overload": 0.15,
+        "transient_attack": 0.1,
+        "sub_punch_db": 0.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "main_rotor.out",
+      "to": "pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "tail_rotor.out",
+      "to": "pan.in",
+      "gain_db": -7.5
+    },
+    {
+      "from": "pan.out",
+      "to": "outdoor_space.in",
+      "gain_db": -10.0
+    },
+    {
+      "from": "pan.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "outdoor_space.out",
+      "to": "master.in",
+      "gain_db": -11.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "pan.out"
+  }
+}

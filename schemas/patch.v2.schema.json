@@ -1814,6 +1814,216 @@
       "title": "GameFeelMaster",
       "type": "object"
     },
+    "MinnaertBubbleStream": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "fluids_wind_electrical",
+      "description": "Fixed-capacity zero-alloc Minnaert bubble resonance voice pool with power-law radius distribution, rising pitch chirp, cavity onset transients, and turbulent liquid flow bed in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time fixed voice pool capacity and liquid fluid property configuration for MinnaertBubbleStream.",
+          "properties": {
+            "fluid_density_kg_m3": {
+              "default": 998.0,
+              "description": "Liquid mass density rho in kg/m^3 (500.0..=2000.0; 998.0 for water).",
+              "maximum": 2000.0,
+              "minimum": 500.0,
+              "type": "number"
+            },
+            "max_voices": {
+              "default": 64,
+              "description": "Fixed voice-pool capacity pre-allocated in prepare() (1..=128).",
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "surface_tension": {
+              "default": 0.0728,
+              "description": "Liquid surface tension sigma in N/m (0.005..=0.5; 0.0728 for water at 20 C).",
+              "maximum": 0.5,
+              "minimum": 0.005,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "bubble_rate_hz": {
+              "default": 85.0,
+              "description": "Mean Poisson bubble formation rate (drops/bubbles per second).",
+              "maximum": 2000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 2000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Hz"
+            },
+            "chirp_rate": {
+              "default": 0.18,
+              "description": "Rising pitch chirp factor as bubbles pinch off and ascend toward the free surface.",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "flow_turbulence": {
+              "default": 0.35,
+              "description": "Continuous multi-band turbulent water rush bed mix (0.0 = pure bubbles only).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "pressure_scale_pa": {
+              "default": 1.5,
+              "description": "Calibrated acoustic pressure output scale in Pascals.",
+              "maximum": 10000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 10000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Pa"
+            },
+            "radius_exponent": {
+              "default": 2.5,
+              "description": "Power-law bubble size distribution exponent alpha in p(R) ~ R^(-alpha).",
+              "maximum": 5.0,
+              "minimum": 0.5,
+              "oneOf": [
+                {
+                  "maximum": 5.0,
+                  "minimum": 0.5,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "radius_max_mm": {
+              "default": 4.5,
+              "description": "Maximum bubble radius in millimeters (sets lower Minnaert frequency bound).",
+              "maximum": 50.0,
+              "minimum": 0.3,
+              "oneOf": [
+                {
+                  "maximum": 50.0,
+                  "minimum": 0.3,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "mm"
+            },
+            "radius_min_mm": {
+              "default": 0.8,
+              "description": "Minimum bubble radius in millimeters (sets upper Minnaert frequency bound).",
+              "maximum": 30.0,
+              "minimum": 0.2,
+              "oneOf": [
+                {
+                  "maximum": 30.0,
+                  "minimum": 0.2,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "mm"
+            },
+            "submersion_depth_m": {
+              "default": 0.05,
+              "description": "Hydrostatic submersion depth increasing equilibrium pressure and Minnaert frequency.",
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 100.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "MinnaertBubbleStream"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Fixed-capacity zero-alloc Minnaert bubble resonance voice pool with power-law radius distribution, rising pitch chirp, cavity onset transients, and turbulent liquid flow bed in calibrated Pascals.",
+      "title": "MinnaertBubbleStream",
+      "type": "object"
+    },
     "ModalBank": {
       "$defs": {
         "ExprString": {
@@ -2032,6 +2242,155 @@
       "title": "ModalBank",
       "type": "object"
     },
+    "RotorBladeBank": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "engines_rotors",
+      "description": "Ffowcs Williams-Hawkings rotor BPF thickness/loading pulses, transonic advancing-tip HSI steepening, descent-coupled BVI slap, and BPF-modulated Strouhal wake noise in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time rotor hub geometry configuration for RotorBladeBank.",
+          "properties": {
+            "blade_count": {
+              "default": 4,
+              "description": "Number of blades on the rotor hub (2..=12).",
+              "maximum": 12,
+              "minimum": 2,
+              "type": "integer"
+            },
+            "blade_radius_m": {
+              "default": 5.5,
+              "description": "Rotor blade tip radius in meters (0.2..=25.0).",
+              "maximum": 25.0,
+              "minimum": 0.2,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "airspeed_mps": {
+              "default": 35.0,
+              "description": "Forward flight airspeed raising advancing-tip Mach and asymmetric cyclic blade loading.",
+              "maximum": 150.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 150.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m/s"
+            },
+            "bvi_intensity": {
+              "default": 0.35,
+              "description": "Intensity of descent-coupled Blade-Vortex Interaction (BVI) impulsive slap bursts.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "collective_pitch_deg": {
+              "default": 9.0,
+              "description": "Collective blade pitch angle scaling aerodynamic lift loading pulses and trailing-edge wake.",
+              "maximum": 25.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 25.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "deg"
+            },
+            "descent_rate_mps": {
+              "default": 0.0,
+              "description": "Vertical descent rate (positive = descending into tip-vortex wake, triggering BVI slap).",
+              "maximum": 30.0,
+              "minimum": -30.0,
+              "oneOf": [
+                {
+                  "maximum": 30.0,
+                  "minimum": -30.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m/s"
+            },
+            "rpm": {
+              "default": 320.0,
+              "description": "Main/tail rotor shaft rotational speed governing BPF = blade_count * rpm / 60 and tip Mach.",
+              "maximum": 5000.0,
+              "minimum": 10.0,
+              "oneOf": [
+                {
+                  "maximum": 5000.0,
+                  "minimum": 10.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "rpm"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "RotorBladeBank"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Ffowcs Williams-Hawkings rotor BPF thickness/loading pulses, transonic advancing-tip HSI steepening, descent-coupled BVI slap, and BPF-modulated Strouhal wake noise in calibrated Pascals.",
+      "title": "RotorBladeBank",
+      "type": "object"
+    },
     "SpatialPanner": {
       "$defs": {
         "ExprString": {
@@ -2122,6 +2481,173 @@
       ],
       "summary": "Equal-power mono-to-stereo azimuth panner with Woodworth spherical-head ITD micro-delay, contralateral high-shelf ILD shadow, and Mid/Side width",
       "title": "SpatialPanner",
+      "type": "object"
+    },
+    "TurbineSpool": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "engines_rotors",
+      "description": "Dual-spool N1/N2 jet turbine tones, supersonic fan-tip buzz-saw MPTs, compressor surge modulation, Lighthill/Tam jet roar + BBSAN + afterburner, and polar observer directivity in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time N1 front fan geometry configuration for TurbineSpool.",
+          "properties": {
+            "fan_blades": {
+              "default": 22,
+              "description": "Number of N1 front fan blades (8..=64).",
+              "maximum": 64,
+              "minimum": 8,
+              "type": "integer"
+            },
+            "fan_radius_m": {
+              "default": 0.85,
+              "description": "N1 fan tip radius in meters (0.05..=2.5).",
+              "maximum": 2.5,
+              "minimum": 0.05,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "afterburner_mix": {
+              "default": 0.0,
+              "description": "Afterburner / reheat sub-bass combustion crackle and low-frequency roar mix.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "exhaust_mach": {
+              "default": 0.85,
+              "description": "Exhaust jet Mach number scaling Lighthill/Tam shear-layer roar and supersonic BBSAN shock noise.",
+              "maximum": 3.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 3.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "mach"
+            },
+            "n1_rpm": {
+              "default": 3600.0,
+              "description": "Low-pressure N1 fan shaft speed governing fan BPF and supersonic buzz-saw tip Mach.",
+              "maximum": 50000.0,
+              "minimum": 500.0,
+              "oneOf": [
+                {
+                  "maximum": 50000.0,
+                  "minimum": 500.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "rpm"
+            },
+            "n2_rpm": {
+              "default": 11500.0,
+              "description": "High-pressure N2 core compressor shaft speed governing core BPF and stator interaction tones.",
+              "maximum": 80000.0,
+              "minimum": 1000.0,
+              "oneOf": [
+                {
+                  "maximum": 80000.0,
+                  "minimum": 1000.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "rpm"
+            },
+            "observer_angle_deg": {
+              "default": 60.0,
+              "description": "Observer polar angle from engine axis (0 = forward intake whine/buzz-saw, 180 = aft jet exhaust roar).",
+              "maximum": 180.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 180.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "deg"
+            },
+            "surge_depth": {
+              "default": 0.0,
+              "description": "Compressor stall/surge Helmholtz oscillation depth (4-9 Hz harsh chugging & intake pitch dip).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "TurbineSpool"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Dual-spool N1/N2 jet turbine tones, supersonic fan-tip buzz-saw MPTs, compressor surge modulation, Lighthill/Tam jet roar + BBSAN + afterburner, and polar observer directivity in calibrated Pascals.",
+      "title": "TurbineSpool",
       "type": "object"
     },
     "utility.ControlMix": {

@@ -1,11 +1,11 @@
 //! Patch loading (`.json`, `.toml`, or stdin `-` with auto-detection) and CLI argument parsing
-//! helpers (`--set key=val`, `--stems`).
+//! helpers (`--set key=val`, `--stems`, `--sweep macro=v1,v2,...`).
 
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
-use physfx_engine::EngineError;
+use physfx_engine::{EngineError, SweepAxis};
 use physfx_graph::Patch;
 use physfx_io::IoError;
 
@@ -127,4 +127,54 @@ pub fn parse_stems(raw_stems: &[String]) -> Result<Vec<String>, CliError> {
         stems.push(name.to_string());
     }
     Ok(stems)
+}
+
+/// Parses repeated `--sweep <macro=v1,v2,...>` axes into [`SweepAxis`] specs, rejecting malformed
+/// syntax, empty value lists, or non-finite values with Exit Code 2.
+pub fn parse_sweep_axes(entries: &[String]) -> Result<Vec<SweepAxis>, CliError> {
+    let mut axes = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let Some((raw_param, raw_values)) = entry.split_once('=') else {
+            return Err(CliError::InvalidArgs(format!(
+                "invalid --sweep argument `{entry}`: expected `<macro>=v1,v2,...`"
+            )));
+        };
+        let param = raw_param.trim();
+        if param.is_empty() || param.chars().any(char::is_whitespace) {
+            return Err(CliError::InvalidArgs(format!(
+                "invalid --sweep macro name `{raw_param}` in `{entry}`: expected non-empty identifier without whitespace"
+            )));
+        }
+        let values_str = raw_values.trim();
+        if values_str.is_empty() {
+            return Err(CliError::InvalidArgs(format!(
+                "invalid --sweep values for `{param}`: expected at least one finite numeric value"
+            )));
+        }
+        let mut values = Vec::new();
+        for token in raw_values.split(',') {
+            let trimmed = token.trim();
+            if trimmed.is_empty() {
+                return Err(CliError::InvalidArgs(format!(
+                    "invalid --sweep argument `{entry}`: empty numeric value in `{param}` list"
+                )));
+            }
+            let val: f64 = trimmed.parse().map_err(|_| {
+                CliError::InvalidArgs(format!(
+                    "invalid --sweep value `{trimmed}` for `{param}`: expected a finite floating-point number"
+                ))
+            })?;
+            if !val.is_finite() {
+                return Err(CliError::InvalidArgs(format!(
+                    "invalid --sweep value `{trimmed}` for `{param}`: non-finite values (NaN/Inf) are not allowed"
+                )));
+            }
+            values.push(val);
+        }
+        axes.push(SweepAxis {
+            param: param.to_string(),
+            values,
+        });
+    }
+    Ok(axes)
 }

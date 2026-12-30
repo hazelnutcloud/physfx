@@ -12,9 +12,12 @@ const BRAKE_SQUEAL_JSON: &str = include_str!("../../../presets/brake_squeal.phys
 const EXPLOSION_ARTILLERY_JSON: &str =
     include_str!("../../../presets/explosion_artillery.physfx.json");
 const FRIEDLANDER_BLAST_JSON: &str = include_str!("../../../presets/friedlander_blast.physfx.json");
+const HELI_ROTOR_JSON: &str = include_str!("../../../presets/heli_rotor.physfx.json");
+const JET_TURBINE_PASS_JSON: &str = include_str!("../../../presets/jet_turbine_pass.physfx.json");
 const LIGHTNING_STRIKE_JSON: &str = include_str!("../../../presets/lightning_strike.physfx.json");
 const PHASE1_GUNSHOT_CORE_JSON: &str =
     include_str!("../../../presets/phase1_gunshot_core.physfx.json");
+const POURING_WATER_JSON: &str = include_str!("../../../presets/pouring_water.physfx.json");
 const STEEL_IMPACT_JSON: &str = include_str!("../../../presets/steel_impact.physfx.json");
 const SWORD_WHOOSH_JSON: &str = include_str!("../../../presets/sword_whoosh.physfx.json");
 const UTILITY_SYNTH_SWEEP_JSON: &str =
@@ -60,6 +63,20 @@ const STARTER_PATCHES: &[StarterPatchMeta] = &[
         contents: FRIEDLANDER_BLAST_JSON,
     },
     StarterPatchMeta {
+        name: "heli_rotor",
+        category: "engine.rotor",
+        description: "Twin-rotor helicopter combining 4-blade main RotorBladeBank (FW-H + descent BVI slap) and 5:1 gearbox-locked tail RotorBladeBank through SpatialPanner, OutdoorTerrain, and GameFeelMaster",
+        file: "presets/heli_rotor.physfx.json",
+        contents: HELI_ROTOR_JSON,
+    },
+    StarterPatchMeta {
+        name: "jet_turbine_pass",
+        category: "engine.turbine",
+        description: "Dual-spool turbofan jet engine (TurbineSpool) with 22-blade supersonic fan-tip buzz-saw MPTs, Lighthill/Tam jet roar, observer directivity, SpatialPanner, OutdoorTerrain, and GameFeelMaster",
+        file: "presets/jet_turbine_pass.physfx.json",
+        contents: JET_TURBINE_PASS_JSON,
+    },
+    StarterPatchMeta {
         name: "lightning_strike",
         category: "weather.electric",
         description: "Cloud-to-ground lightning strike combining SingleBolt ElectricArc plasma snap, FriedlanderBlast thunder, AtmosphericPropagation, OutdoorTerrain tail, and GameFeelMaster",
@@ -72,6 +89,13 @@ const STARTER_PATCHES: &[StarterPatchMeta] = &[
         description: "Phase 1 rifle gunshot core with FriedlanderBlast, steel ModalBank bolt mechanics, macro expressions, automation, and main/dry/mech stems",
         file: "presets/phase1_gunshot_core.physfx.json",
         contents: PHASE1_GUNSHOT_CORE_JSON,
+    },
+    StarterPatchMeta {
+        name: "pouring_water",
+        category: "fluid.liquid",
+        description: "Continuous liquid pouring sound combining 64-voice MinnaertBubbleStream (power-law bubble radii, rising pinch-off chirp, turbulent flow bed), IndoorShoebox space, and GameFeelMaster",
+        file: "presets/pouring_water.physfx.json",
+        contents: POURING_WATER_JSON,
     },
     StarterPatchMeta {
         name: "steel_impact",

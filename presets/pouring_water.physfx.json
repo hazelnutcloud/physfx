@@ -1,0 +1,112 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "pouring_water",
+    "category": "fluid.liquid",
+    "description": "Continuous liquid pouring sound combining a 64-voice MinnaertBubbleStream (power-law bubble radii, rising pinch-off chirp, turbulent flow bed), IndoorShoebox acoustic space, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.0,
+    "seed": 99864,
+    "post_process": {
+      "trim_leading_silence": false,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -16.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "bubble_rate_hz": {
+      "default": 120.0,
+      "min": 10.0,
+      "max": 800.0,
+      "unit": "Hz",
+      "description": "Mean Poisson bubble formation rate (bubbles per second)"
+    },
+    "radius_scale": {
+      "default": 1.0,
+      "min": 0.4,
+      "max": 3.0,
+      "description": "Scale factor multiplying minimum and maximum bubble radii (inversely shifts Minnaert pitch)"
+    },
+    "flow_turbulence": {
+      "default": 0.4,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Continuous multi-band turbulent liquid rush bed mix"
+    }
+  },
+  "nodes": {
+    "water": {
+      "type": "MinnaertBubbleStream",
+      "config": {
+        "max_voices": 64,
+        "fluid_density_kg_m3": 998.0,
+        "surface_tension": 0.0728
+      },
+      "params": {
+        "bubble_rate_hz": "macros.bubble_rate_hz",
+        "radius_min_mm": "0.75 * macros.radius_scale",
+        "radius_max_mm": "4.2 * macros.radius_scale",
+        "radius_exponent": 2.4,
+        "chirp_rate": 0.22,
+        "flow_turbulence": "macros.flow_turbulence",
+        "submersion_depth_m": 0.04,
+        "pressure_scale_pa": 1.6
+      }
+    },
+    "room": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "IndoorShoebox",
+        "room_dimensions_m": [
+          4.8,
+          3.6,
+          2.7
+        ]
+      },
+      "params": {
+        "wall_absorption": 0.28,
+        "rt60_s": 0.45,
+        "early_mix": 0.42,
+        "wet_mix": 0.35
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 108.0,
+        "mic_overload": 0.05,
+        "transient_attack": 0.0,
+        "sub_punch_db": 0.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "water.out",
+      "to": "room.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "room.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "water.out"
+  }
+}

@@ -25,7 +25,7 @@ use serde_json::Value;
 
 const PHYSFX_BIN: &str = env!("CARGO_BIN_EXE_physfx");
 
-const ALL_18_NODES: &[&str] = &[
+const ALL_BUILTIN_NODES: &[&str] = &[
     "AcousticSpace",
     "AeolianWhoosh",
     "AtmosphericPropagation",
@@ -36,8 +36,11 @@ const ALL_18_NODES: &[&str] = &[
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
+    "MinnaertBubbleStream",
     "ModalBank",
+    "RotorBladeBank",
     "SpatialPanner",
+    "TurbineSpool",
     "utility.ControlMix",
     "utility.Envelope",
     "utility.Filter",
@@ -353,27 +356,31 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
     let bundle_nodes = bundle["nodes"].as_object().expect("bundle.nodes object");
     assert_eq!(
         bundle_nodes.len(),
-        18,
-        "expected 18 built-in nodes in bundle"
+        ALL_BUILTIN_NODES.len(),
+        "expected 21 built-in nodes in bundle"
     );
-    for &node in ALL_18_NODES {
+    for &node in ALL_BUILTIN_NODES {
         assert!(
             bundle_nodes.contains_key(node),
             "committed schema bundle missing `{node}`"
         );
     }
 
-    // 2. `physfx schema --list` contains all 18 nodes in deterministic order.
+    // 2. `physfx schema --list` contains all 21 nodes in deterministic order.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list");
     let list_val = parse_stdout_json(&list_out, "schema --list");
     let entries = list_val.as_array().expect("schema --list array");
-    assert_eq!(entries.len(), 18, "expected 18 nodes from schema --list");
+    assert_eq!(
+        entries.len(),
+        ALL_BUILTIN_NODES.len(),
+        "expected 21 nodes from schema --list"
+    );
     let listed: Vec<&str> = entries
         .iter()
         .map(|e| e["type"].as_str().expect("entry type"))
         .collect();
-    for &node in ALL_18_NODES {
+    for &node in ALL_BUILTIN_NODES {
         assert!(listed.contains(&node), "schema --list missing `{node}`");
     }
 

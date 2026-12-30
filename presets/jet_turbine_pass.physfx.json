@@ -1,0 +1,133 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "jet_turbine_pass",
+    "category": "engine.turbine",
+    "description": "Dual-spool turbofan jet engine (TurbineSpool) with 22-blade supersonic fan-tip buzz-saw MPTs, Lighthill/Tam jet roar, observer directivity, SpatialPanner, OutdoorTerrain space, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.0,
+    "seed": 42022,
+    "post_process": {
+      "trim_leading_silence": false,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "n1_rpm": {
+      "default": 4200.0,
+      "min": 1200.0,
+      "max": 9000.0,
+      "unit": "rpm",
+      "description": "Low-pressure N1 fan shaft speed (>3850 RPM activates supersonic fan-tip buzz-saw MPTs)"
+    },
+    "exhaust_mach": {
+      "default": 0.95,
+      "min": 0.2,
+      "max": 2.2,
+      "unit": "mach",
+      "description": "Exhaust jet plume Mach number scaling Lighthill/Tam shear roar and supersonic BBSAN shock noise"
+    },
+    "observer_angle_deg": {
+      "default": 45.0,
+      "min": 0.0,
+      "max": 180.0,
+      "unit": "deg",
+      "description": "Observer polar angle from engine axis (0 = intake whine/buzz-saw, 180 = aft jet exhaust roar)"
+    },
+    "afterburner_mix": {
+      "default": 0.15,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Afterburner / reheat sub-bass combustion roar and flame crackle mix"
+    }
+  },
+  "nodes": {
+    "turbine": {
+      "type": "TurbineSpool",
+      "config": {
+        "fan_blades": 22,
+        "fan_radius_m": 0.85
+      },
+      "params": {
+        "n1_rpm": "macros.n1_rpm",
+        "n2_rpm": "3.0 * macros.n1_rpm",
+        "exhaust_mach": "macros.exhaust_mach",
+        "observer_angle_deg": "macros.observer_angle_deg",
+        "afterburner_mix": "macros.afterburner_mix",
+        "surge_depth": 0.0
+      }
+    },
+    "pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": 10.0,
+        "width": 1.15
+      }
+    },
+    "outdoor_space": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "OutdoorTerrain",
+        "terrain_preset": "open_valley"
+      },
+      "params": {
+        "wall_absorption": 0.35,
+        "rt60_s": 0.8,
+        "early_mix": 0.28,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 126.0,
+        "mic_overload": 0.15,
+        "transient_attack": 0.0,
+        "sub_punch_db": 0.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "turbine.out",
+      "to": "pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "pan.out",
+      "to": "outdoor_space.in",
+      "gain_db": -10.0
+    },
+    {
+      "from": "pan.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "outdoor_space.out",
+      "to": "master.in",
+      "gain_db": -11.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "pan.out"
+  }
+}

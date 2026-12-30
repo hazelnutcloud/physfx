@@ -30,8 +30,11 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
+    "MinnaertBubbleStream",
     "ModalBank",
+    "RotorBladeBank",
     "SpatialPanner",
+    "TurbineSpool",
     "utility.ControlMix",
     "utility.Envelope",
     "utility.Filter",
@@ -51,11 +54,14 @@ const ALL_STARTER_PRESETS: &[(&str, &str)] = &[
         "presets/explosion_artillery.physfx.json",
     ),
     ("friedlander_blast", "presets/friedlander_blast.physfx.json"),
+    ("heli_rotor", "presets/heli_rotor.physfx.json"),
+    ("jet_turbine_pass", "presets/jet_turbine_pass.physfx.json"),
     ("lightning_strike", "presets/lightning_strike.physfx.json"),
     (
         "phase1_gunshot_core",
         "presets/phase1_gunshot_core.physfx.json",
     ),
+    ("pouring_water", "presets/pouring_water.physfx.json"),
     ("steel_impact", "presets/steel_impact.physfx.json"),
     ("sword_whoosh", "presets/sword_whoosh.physfx.json"),
     (
@@ -320,7 +326,7 @@ fn canonical_materials_file_matches_graph_material_presets_json() {
 
 #[test]
 fn schema_discovery_list_nodes_and_typo_suggestion() {
-    // --list returns all 18 built-in Phase 1 + Phase 2 nodes with type, category, summary, ports.
+    // --list returns all 21 built-in Phase 1 + Phase 2 + Phase 3A nodes with type, category, summary, ports.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list");
     let list_val = parse_stdout_json(&list_out, "schema --list");
@@ -345,7 +351,7 @@ fn schema_discovery_list_nodes_and_typo_suggestion() {
         );
     }
 
-    // --node <Name> succeeds for every one of the 18 built-in nodes.
+    // --node <Name> succeeds for every one of the 21 built-in nodes.
     for &node_name in ALL_BUILTIN_NODES {
         let out = run_cli(&["schema", "--node", node_name, "--json"]);
         assert_exit_code(&out, 0, &format!("schema --node {node_name}"));
@@ -837,38 +843,16 @@ main = "master.out"
 }
 
 // ============================================================================
-// 6. Phase 3/4 Stubs Return Clean JSON Errors
+// 6. Phase 4 Stub Returns Clean JSON Error
 // ============================================================================
 
 #[test]
 fn deferred_phase_commands_and_flags_return_clean_json_errors() {
     let tmp = TempDir::new("phase_stubs");
-    let preset_str = repo_root()
-        .join("presets/friedlander_blast.physfx.json")
-        .to_string_lossy()
-        .into_owned();
-    let wav_str = tmp.child("out.wav").to_string_lossy().into_owned();
     let dir_str = tmp.path().to_string_lossy().into_owned();
 
-    let cases: &[(&str, Vec<&str>)] = &[
-        (
-            "loop stub",
-            vec!["loop", &preset_str, "-o", &wav_str, "--json"],
-        ),
-        (
-            "optimize stub",
-            vec![
-                "optimize",
-                &preset_str,
-                "--reference",
-                &wav_str,
-                "-o",
-                &wav_str,
-                "--json",
-            ],
-        ),
-        ("mcp stub", vec!["mcp", "--sandbox-dir", &dir_str, "--json"]),
-    ];
+    let cases: &[(&str, Vec<&str>)] =
+        &[("mcp stub", vec!["mcp", "--sandbox-dir", &dir_str, "--json"])];
 
     for (label, args) in cases {
         let out = run_cli(args);
