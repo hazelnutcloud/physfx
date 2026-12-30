@@ -327,10 +327,10 @@ fn normalize_config_schema(mut schema: Value) -> Value {
     }
 }
 
-/// Returns the default built-in node registry populated with all Phase 1 DSP nodes.
+/// Returns the default built-in node registry populated with all Phase 1 and Phase 2 DSP nodes (18 nodes).
 pub fn default_registry() -> NodeRegistry {
     let mut registry = NodeRegistry::new();
-    crate::builtins::register_phase1_builtins(&mut registry);
+    crate::builtins::register_all_builtins(&mut registry);
     registry
 }
 

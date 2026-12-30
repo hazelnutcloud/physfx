@@ -1,12 +1,17 @@
 //! Dedicated single-test binary enforcing **ZERO heap allocations** inside
-//! `CompiledGraph::process_block` across a full real-node Phase 1 DAG containing
-//! `FriedlanderBlast`, `ContactExciter`, `ModalBank`, `utility.Oscillator`,
-//! `utility.Noise`, `utility.Filter`, `utility.Envelope`, `utility.Waveshaper`,
-//! `utility.ControlMix`, and `GameFeelMaster` with active events, macro expressions,
-//! automation curves, ControlRate routing, and multi-branch PDC latency alignment.
+//! `CompiledGraph::process_block` across a full real-node Phase 1 + Phase 2 DAG
+//! containing ALL 18 built-in DSP node types (plus both `AcousticSpace` modes):
+//! `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`, `ContactExciter`,
+//! `ModalBank`, `CoupledFrictionModal`, `AeolianWhoosh`, `ElectricArc`,
+//! `AtmosphericPropagation`, `SpatialPanner`, `AcousticSpace` (`OutdoorTerrain` &
+//! `IndoorShoebox`), `GameFeelMaster`, `utility.Oscillator`, `utility.Noise`,
+//! `utility.Filter`, `utility.Envelope`, `utility.Waveshaper`, and
+//! `utility.ControlMix` — with active events, macro expressions, automation curves,
+//! ControlRate routing, multi-branch PDC latency alignment, `set_macro_by_slot`,
+//! and `reset()`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use physfx_core::signal::AudioSlice;
@@ -47,43 +52,83 @@ fn assert_zero_allocs<F: FnOnce()>(label: &str, f: F) {
 }
 
 #[test]
-fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
+fn all_18_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let json = r#"{
       "schema_version": "2.0",
       "meta": {
-        "name": "zero_alloc_all_builtins",
+        "name": "zero_alloc_all_18_builtins",
         "category": "test"
       },
       "render": {
         "sample_rate": 48000,
         "channels": 2,
-        "duration_s": 0.1,
+        "duration_s": 0.12,
         "seed": 2026
       },
       "macros": {
         "barrel_length_m": { "default": 0.4, "min": 0.15, "max": 0.75 },
-        "punch": { "default": 0.6, "min": 0.0, "max": 1.0 }
+        "punch": { "default": 0.6, "min": 0.0, "max": 1.0 },
+        "distance_m": { "default": 8.0, "min": 1.0, "max": 50.0 }
       },
       "events": [
         { "id": "blast0", "time_s": 0.0, "target": "blast", "velocity": 1.0 },
+        { "id": "nwave0", "time_s": 0.0, "target": "nwave", "velocity": 1.0 },
+        { "id": "fire0", "time_s": 0.0005, "target": "fireball", "velocity": 0.9 },
         { "id": "hit0", "time_s": 0.001, "target": "exciter", "velocity": 0.9 },
+        { "id": "arc0", "time_s": 0.002, "target": "arc", "velocity": 1.0 },
         { "id": "env0", "time_s": 0.0005, "target": "env", "velocity": 1.0 },
         { "id": "hit1", "time_s": 0.012, "target": "exciter", "velocity": 0.7 },
-        { "id": "env1", "time_s": 0.012, "target": "env", "velocity": 0.8 }
+        { "id": "env1", "time_s": 0.012, "target": "env", "velocity": 0.8 },
+        { "id": "arc1", "time_s": 0.018, "target": "arc", "velocity": 0.85 }
       ],
       "automation": [
         {
           "target": "macros.punch",
           "points": [
             { "time_s": 0.0, "value": 0.8, "curve": "smoothstep" },
-            { "time_s": 0.015, "value": 0.2, "curve": "linear" }
+            { "time_s": 0.02, "value": 0.25, "curve": "linear" }
+          ]
+        },
+        {
+          "target": "macros.distance_m",
+          "points": [
+            { "time_s": 0.0, "value": 6.0, "curve": "linear" },
+            { "time_s": 0.03, "value": 14.0, "curve": "smoothstep" }
           ]
         },
         {
           "target": "nodes.shaper.params.drive_db",
           "points": [
             { "time_s": 0.0, "value": 6.0, "curve": "linear" },
-            { "time_s": 0.02, "value": 18.0, "curve": "smoothstep" }
+            { "time_s": 0.025, "value": 18.0, "curve": "smoothstep" }
+          ]
+        },
+        {
+          "target": "nodes.panner.params.azimuth_deg",
+          "points": [
+            { "time_s": 0.0, "value": -45.0, "curve": "linear" },
+            { "time_s": 0.03, "value": 45.0, "curve": "smoothstep" }
+          ]
+        },
+        {
+          "target": "nodes.whoosh.params.airspeed_mps",
+          "points": [
+            { "time_s": 0.0, "value": 12.0, "curve": "linear" },
+            { "time_s": 0.03, "value": 32.0, "curve": "smoothstep" }
+          ]
+        },
+        {
+          "target": "nodes.friction.params.slide_velocity_mps",
+          "points": [
+            { "time_s": 0.0, "value": 0.25, "curve": "linear" },
+            { "time_s": 0.03, "value": 0.65, "curve": "smoothstep" }
+          ]
+        },
+        {
+          "target": "nodes.space_outdoor.params.rt60_s",
+          "points": [
+            { "time_s": 0.0, "value": 0.9, "curve": "linear" },
+            { "time_s": 0.03, "value": 1.6, "curve": "smoothstep" }
           ]
         }
       ],
@@ -97,6 +142,28 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
             "decay_alpha": 1.6
           }
         },
+        "nwave": {
+          "type": "BallisticNWave",
+          "config": { "caliber_mm": 5.56, "projectile_length_mm": 23.0 },
+          "params": {
+            "mach_number": 2.7,
+            "miss_distance_m": 2.5,
+            "downrange_distance_m": 12.0,
+            "ambient_temp_c": 20.0
+          }
+        },
+        "fireball": {
+          "type": "FireballTurbulence",
+          "config": { "band_count": 4 },
+          "params": {
+            "gas_temp_k": 2200.0,
+            "expansion_rate": 1.5,
+            "crackle_density": 240.0,
+            "crackle_skewness": 0.8,
+            "rumble_decay_s": 0.6,
+            "pressure_scale_pa": 300.0
+          }
+        },
         "exciter": {
           "type": "ContactExciter",
           "config": { "exciter_mode": "Impact" },
@@ -106,6 +173,40 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
           "type": "ModalBank",
           "config": { "material": "steel", "mode_count": 32 },
           "params": { "size_scale": 0.3, "damping_scale": 1.2, "residual_mix": 0.1 }
+        },
+        "friction": {
+          "type": "CoupledFrictionModal",
+          "config": { "material": "steel", "mode_count": 16, "oversample_factor": 4 },
+          "params": {
+            "slide_velocity_mps": 0.35,
+            "normal_force_n": 40.0,
+            "mu_static": 0.65,
+            "mu_kinetic": 0.35,
+            "stribeck_vel_mps": 0.15
+          }
+        },
+        "whoosh": {
+          "type": "AeolianWhoosh",
+          "config": { "cavity_mode": "Helmholtz", "strouhal_number": 0.20 },
+          "params": {
+            "airspeed_mps": 20.0,
+            "object_diameter_m": 0.03,
+            "turbulence": 0.35,
+            "cavity_freq_hz": 720.0,
+            "pressure_scale_pa": 8.0
+          }
+        },
+        "arc": {
+          "type": "ElectricArc",
+          "config": { "arc_mode": "SingleBolt", "oversample_factor": 4 },
+          "params": {
+            "pulse_rate_hz": 120.0,
+            "voltage_kv": 80.0,
+            "gap_mm": 25.0,
+            "stability": 0.4,
+            "hum_mix": 0.25,
+            "pressure_scale_pa": 60.0
+          }
         },
         "osc": {
           "type": "utility.Oscillator",
@@ -137,6 +238,37 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
           "config": { "shape_mode": "Tanh", "oversample_factor": 4 },
           "params": { "drive_db": 6.0, "asymmetry": 0.2, "mix": 0.8 }
         },
+        "air": {
+          "type": "AtmosphericPropagation",
+          "config": { "apply_propagation_delay": true, "max_distance_m": 100.0 },
+          "params": {
+            "distance_m": "macros.distance_m",
+            "source_height_m": 1.5,
+            "listener_height_m": 1.6,
+            "ground_flow_resistivity": 200.0,
+            "temp_c": 20.0,
+            "humidity_pct": 50.0,
+            "pressure_kpa": 101.325
+          }
+        },
+        "panner": {
+          "type": "SpatialPanner",
+          "config": { "enable_itd": true },
+          "params": { "azimuth_deg": -20.0, "width": 1.1 }
+        },
+        "space_outdoor": {
+          "type": "AcousticSpace",
+          "config": { "space_mode": "OutdoorTerrain", "terrain_preset": "open_valley" },
+          "params": { "wall_absorption": 0.25, "rt60_s": 1.0, "early_mix": 0.45, "wet_mix": 1.0 }
+        },
+        "space_indoor": {
+          "type": "AcousticSpace",
+          "config": {
+            "space_mode": "IndoorShoebox",
+            "room_dimensions_m": [10.0, 7.5, 3.8]
+          },
+          "params": { "wall_absorption": 0.2, "rt60_s": 0.85, "early_mix": 0.5, "wet_mix": 0.8 }
+        },
         "master": {
           "type": "GameFeelMaster",
           "config": { "oversample_factor": 4, "lookahead_ms": 2.0 },
@@ -156,31 +288,60 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
         { "from": "osc.out", "to": "filter.in", "gain_db": 0.0 },
         { "from": "noise.out", "to": "filter.in", "gain_db": -6.0 },
         { "from": "filter.out", "to": "shaper.in" },
-        { "from": "blast.out", "to": "master.in", "gain_db": 0.0 },
-        { "from": "modal.out", "to": "master.in", "gain_db": 0.0 },
-        { "from": "shaper.out", "to": "master.in", "gain_db": -6.0 }
+        { "from": "blast.out", "to": "air.in", "gain_db": 0.0 },
+        { "from": "fireball.out", "to": "air.in", "gain_db": -3.0 },
+        { "from": "modal.out", "to": "air.in", "gain_db": 0.0 },
+        { "from": "friction.out", "to": "air.in", "gain_db": -3.0 },
+        { "from": "whoosh.out", "to": "air.in", "gain_db": -3.0 },
+        { "from": "arc.out", "to": "air.in", "gain_db": 0.0 },
+        { "from": "air.out", "to": "panner.in", "gain_db": 0.0 },
+        { "from": "nwave.out", "to": "panner.in", "gain_db": 0.0 },
+        { "from": "shaper.out", "to": "panner.in", "gain_db": -6.0 },
+        { "from": "panner.out", "to": "space_outdoor.in", "gain_db": -6.0 },
+        { "from": "panner.out", "to": "space_indoor.in", "gain_db": -9.0 },
+        { "from": "panner.out", "to": "master.in", "gain_db": 0.0 },
+        { "from": "space_outdoor.out", "to": "master.in", "gain_db": -6.0 },
+        { "from": "space_indoor.out", "to": "master.in", "gain_db": -9.0 }
       ],
       "outputs": {
         "main": "master.out",
         "dry_blast": "blast.out",
-        "shaped": "shaper.out"
+        "shaped": "shaper.out",
+        "tail": "space_outdoor.out"
       }
     }"#;
 
     let reg = default_registry();
+    assert_eq!(reg.len(), 18);
+
     let patch = parse_patch_json(json).unwrap();
+    // Verify the test patch genuinely exercises every single one of the 18 registered node types.
+    let used_types: BTreeSet<&str> = patch.nodes.values().map(|n| n.node_type.as_str()).collect();
+    let reg_types: BTreeSet<&str> = reg.node_types().collect();
+    assert_eq!(
+        used_types, reg_types,
+        "zero-alloc graph must cover all 18 registered built-in node types"
+    );
+
     let mut graph = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
 
-    // osc (15) -> filter (15) -> shaper (+23 = 38) -> master (+119 = 157)
+    // Exact multi-branch PDC latency accounting:
+    // - friction (23) / arc (23) -> air (in=23, out=23)
+    // - osc (15) -> filter (in=15, out=15) -> shaper (+23 = 38)
+    // - panner (in=max(23, 0, 38)=38, out=38) -> spaces (38) -> master (+119 = 157)
+    assert_eq!(graph.node_pdc_in_latency("air"), Some(23));
+    assert_eq!(graph.node_pdc_in_latency("panner"), Some(38));
     assert_eq!(graph.total_pdc_latency_samples(), 15 + 23 + 23 + 96);
+    assert!(graph.physical_arrival_delay_s().is_some());
 
     let barrel_slot = graph.macro_slot("barrel_length_m").unwrap();
     let dry_idx = graph.output_index("dry_blast").unwrap();
     let shaped_idx = graph.output_index("shaped").unwrap();
+    let tail_idx = graph.output_index("tail").unwrap();
 
     let mut max_abs = 0.0f32;
-    assert_zero_allocs("real-node Phase 1 CompiledGraph::process_block", || {
-        for block in 0..24 {
+    assert_zero_allocs("all-18-builtins CompiledGraph::process_block", || {
+        for block in 0..32 {
             if block == 8 {
                 graph.set_macro_by_slot(barrel_slot, 0.65).unwrap();
             }
@@ -188,9 +349,11 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
             let main = graph.main_output();
             let dry = graph.output_by_index(dry_idx).unwrap();
             let shaped = graph.output_by_index(shaped_idx).unwrap();
+            let tail = graph.output_by_index(tail_idx).unwrap();
             assert_eq!(main.frames(), 64);
             assert_eq!(dry.frames(), 64);
             assert_eq!(shaped.frames(), 64);
+            assert_eq!(tail.frames(), 64);
             if let AudioSlice::Stereo(l, r) = main {
                 for (&sl, &sr) in l.iter().zip(r.iter()) {
                     let m = sl.abs().max(sr.abs());
@@ -200,6 +363,7 @@ fn all_phase1_builtin_nodes_process_block_performs_zero_heap_allocations() {
                 }
             }
         }
+        let _ = graph.physical_arrival_delay_s();
         graph.reset();
         graph.process_block(64).unwrap();
     });

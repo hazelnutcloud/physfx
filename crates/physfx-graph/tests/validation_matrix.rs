@@ -63,11 +63,19 @@ fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
     assert_eq!(validated.topo_order, vec!["src", "fx", "bus"]);
 
     let defaults = default_registry();
-    assert_eq!(defaults.len(), 10);
+    assert_eq!(defaults.len(), 18);
     for expected in [
         "FriedlanderBlast",
+        "BallisticNWave",
+        "FireballTurbulence",
         "ModalBank",
         "ContactExciter",
+        "CoupledFrictionModal",
+        "AeolianWhoosh",
+        "ElectricArc",
+        "AtmosphericPropagation",
+        "AcousticSpace",
+        "SpatialPanner",
         "GameFeelMaster",
         "utility.Oscillator",
         "utility.Noise",
@@ -78,7 +86,7 @@ fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
     ] {
         assert!(
             defaults.contains(expected),
-            "default_registry() missing Phase 1 built-in `{expected}`"
+            "default_registry() missing built-in `{expected}`"
         );
     }
 }

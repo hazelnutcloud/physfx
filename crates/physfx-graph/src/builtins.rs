@@ -1,9 +1,12 @@
-//! Built-in Phase 1 DSP node factories wired into [`crate::default_registry`].
+//! Built-in Phase 1 + Phase 2 DSP node factories wired into [`crate::default_registry`].
 //!
-//! Registers all 10 Phase 1 nodes:
-//! - Physics: `FriedlanderBlast`, `ModalBank`, `ContactExciter`
-//! - Mastering: `GameFeelMaster`
-//! - Utilities: `utility.Oscillator`, `utility.Noise`, `utility.Filter`,
+//! Registers all 18 built-in nodes:
+//! - Physics (8): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
+//!   `ModalBank`, `ContactExciter`, `CoupledFrictionModal`,
+//!   `AeolianWhoosh`, `ElectricArc`
+//! - Environment & Spatial (3): `AtmosphericPropagation`, `AcousticSpace`, `SpatialPanner`
+//! - Mastering (1): `GameFeelMaster`
+//! - Utilities (6): `utility.Oscillator`, `utility.Noise`, `utility.Filter`,
 //!   `utility.Envelope`, `utility.Waveshaper`, `utility.ControlMix`
 //!
 //! Every factory validates init-time `config` strictly (`deny_unknown_fields`) with
@@ -19,6 +22,18 @@ use physfx_fx::mastering::{
     GAME_FEEL_MASTER_DESCRIPTOR, GAME_FEEL_MASTER_PARAMS, GameFeelMaster, GameFeelMasterConfig,
     GameFeelMasterParams,
 };
+use physfx_fx::propagation::{
+    ATMOSPHERIC_PROPAGATION_DESCRIPTOR, ATMOSPHERIC_PROPAGATION_PARAMS, AtmosphericPropagation,
+    AtmosphericPropagationConfig, AtmosphericPropagationParams,
+};
+use physfx_fx::space::{
+    ACOUSTIC_SPACE_DESCRIPTOR, ACOUSTIC_SPACE_PARAMS, AcousticSpace, AcousticSpaceConfig,
+    AcousticSpaceParams,
+};
+use physfx_fx::spatial::{
+    SPATIAL_PANNER_DESCRIPTOR, SPATIAL_PANNER_PARAMS, SpatialPanner, SpatialPannerConfig,
+    SpatialPannerParams,
+};
 use physfx_fx::utility::{
     CONTROL_MIX_DESCRIPTOR, CONTROL_MIX_PARAMS, ControlMix, ControlMixConfig, ControlMixParams,
     ENVELOPE_DESCRIPTOR, ENVELOPE_PARAMS, Envelope, EnvelopeConfig, EnvelopeParams,
@@ -28,12 +43,22 @@ use physfx_fx::utility::{
     Waveshaper, WaveshaperConfig, WaveshaperParams,
 };
 use physfx_physics::blasts::{
-    FRIEDLANDER_BLAST_DESCRIPTOR, FRIEDLANDER_BLAST_PARAMS, FriedlanderBlast,
-    FriedlanderBlastConfig, FriedlanderBlastParams,
+    BALLISTIC_NWAVE_DESCRIPTOR, BALLISTIC_NWAVE_PARAMS, BallisticNWave, BallisticNWaveConfig,
+    BallisticNWaveParams, FIREBALL_TURBULENCE_DESCRIPTOR, FIREBALL_TURBULENCE_PARAMS,
+    FRIEDLANDER_BLAST_DESCRIPTOR, FRIEDLANDER_BLAST_PARAMS, FireballTurbulence,
+    FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast, FriedlanderBlastConfig,
+    FriedlanderBlastParams, MAX_TURBULENCE_BANDS, MIN_TURBULENCE_BANDS,
+};
+use physfx_physics::fluids_wind_electric::{
+    AEOLIAN_WHOOSH_DESCRIPTOR, AEOLIAN_WHOOSH_PARAMS, AeolianWhoosh, AeolianWhooshConfig,
+    AeolianWhooshParams, ELECTRIC_ARC_DESCRIPTOR, ELECTRIC_ARC_PARAMS, ElectricArc,
+    ElectricArcConfig, ElectricArcParams,
 };
 use physfx_physics::solids::{
-    CONTACT_EXCITER_DESCRIPTOR, CONTACT_EXCITER_PARAMS, ContactExciter, ContactExciterConfig,
-    ContactExciterParams, MAX_MODAL_MODES, MODAL_BANK_DESCRIPTOR, MODAL_BANK_PARAMS, ModalBank,
+    CONTACT_EXCITER_DESCRIPTOR, CONTACT_EXCITER_PARAMS, COUPLED_FRICTION_MODAL_DESCRIPTOR,
+    COUPLED_FRICTION_MODAL_PARAMS, ContactExciter, ContactExciterConfig, ContactExciterParams,
+    CoupledFrictionModal, CoupledFrictionModalConfig, CoupledFrictionModalParams,
+    MAX_COUPLED_MODES, MAX_MODAL_MODES, MODAL_BANK_DESCRIPTOR, MODAL_BANK_PARAMS, ModalBank,
     ModalBankConfig, ModalBankParams,
 };
 use serde::de::DeserializeOwned;
@@ -56,6 +81,25 @@ pub fn register_phase1_builtins(registry: &mut NodeRegistry) {
         .register(EnvelopeFactory)
         .register(WaveshaperFactory)
         .register(ControlMixFactory);
+}
+
+/// Registers all 8 Phase 2 built-in DSP nodes into `registry`.
+pub fn register_phase2_builtins(registry: &mut NodeRegistry) {
+    registry
+        .register(BallisticNWaveFactory)
+        .register(FireballTurbulenceFactory)
+        .register(CoupledFrictionModalFactory)
+        .register(AeolianWhooshFactory)
+        .register(ElectricArcFactory)
+        .register(AtmosphericPropagationFactory)
+        .register(AcousticSpaceFactory)
+        .register(SpatialPannerFactory);
+}
+
+/// Registers all 18 built-in Phase 1 + Phase 2 DSP nodes into `registry`.
+pub fn register_all_builtins(registry: &mut NodeRegistry) {
+    register_phase1_builtins(registry);
+    register_phase2_builtins(registry);
 }
 
 // ============================================================================
@@ -342,6 +386,88 @@ fn oversample_factor_schema(default_factor: u8, description: &str) -> Value {
         "default": default_factor,
         "description": description
     })
+}
+
+fn check_bool_field(
+    node_type: &str,
+    node_id: Option<&str>,
+    config: &BTreeMap<String, Value>,
+    field: &str,
+) -> Result<(), GraphError> {
+    let Some(val) = config.get(field) else {
+        return Ok(());
+    };
+    if val.as_bool().is_some() {
+        return Ok(());
+    }
+    Err(GraphError::SchemaValidation {
+        json_pointer: config_pointer(node_id, &[field]),
+        message: format!("invalid type for `{field}` on `{node_type}`: expected boolean"),
+        suggestion: None,
+    })
+}
+
+fn check_f64_range_field(
+    node_type: &str,
+    node_id: Option<&str>,
+    config: &BTreeMap<String, Value>,
+    field: &str,
+    min: f64,
+    max: f64,
+) -> Result<(), GraphError> {
+    let Some(val) = config.get(field) else {
+        return Ok(());
+    };
+    let ptr = config_pointer(node_id, &[field]);
+    match val.as_f64() {
+        Some(v) if v.is_finite() && (min..=max).contains(&v) => Ok(()),
+        Some(v) => Err(GraphError::SchemaValidation {
+            json_pointer: ptr,
+            message: format!(
+                "`{field}` = {v} on `{node_type}` is outside valid bounds [{min}..={max}]"
+            ),
+            suggestion: None,
+        }),
+        None => Err(GraphError::SchemaValidation {
+            json_pointer: ptr,
+            message: format!(
+                "invalid type for `{field}` on `{node_type}`: expected finite number in [{min}..={max}]"
+            ),
+            suggestion: None,
+        }),
+    }
+}
+
+fn check_u64_range_field(
+    node_type: &str,
+    node_id: Option<&str>,
+    config: &BTreeMap<String, Value>,
+    field: &str,
+    min: u64,
+    max: u64,
+    default_hint: Option<&str>,
+) -> Result<(), GraphError> {
+    let Some(val) = config.get(field) else {
+        return Ok(());
+    };
+    let ptr = config_pointer(node_id, &[field]);
+    match val.as_u64() {
+        Some(n) if (min..=max).contains(&n) => Ok(()),
+        Some(n) => Err(GraphError::SchemaValidation {
+            json_pointer: ptr,
+            message: format!(
+                "`{field}` = {n} on `{node_type}` is outside valid bounds ({min}..={max})"
+            ),
+            suggestion: Some(n.clamp(min, max).to_string()),
+        }),
+        None => Err(GraphError::SchemaValidation {
+            json_pointer: ptr,
+            message: format!(
+                "invalid type for `{field}` on `{node_type}`: expected integer in {min}..={max}"
+            ),
+            suggestion: default_hint.map(str::to_string),
+        }),
+    }
 }
 
 // ============================================================================
@@ -1648,6 +1774,935 @@ impl NodeFactory for ControlMixFactory {
 
         let node =
             ControlMix::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 11. BallisticNWave (Phase 2)
+// ============================================================================
+
+static BALLISTIC_NWAVE_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const BALLISTIC_NWAVE_CONFIG_KEYS: &[&str] = &["caliber_mm", "projectile_length_mm"];
+
+/// Built-in factory for [`BallisticNWave`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BallisticNWaveFactory;
+
+impl BallisticNWaveFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&BALLISTIC_NWAVE_PARAM_SPECS, &BALLISTIC_NWAVE_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<BallisticNWaveConfig, GraphError> {
+        let node_type = BALLISTIC_NWAVE_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            BALLISTIC_NWAVE_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_f64_range_field(node_type, node_id, config, "caliber_mm", 1.0, 500.0)?;
+        check_f64_range_field(
+            node_type,
+            node_id,
+            config,
+            "projectile_length_mm",
+            2.0,
+            3000.0,
+        )?;
+        let cfg: BallisticNWaveConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for BallisticNWaveFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &BALLISTIC_NWAVE_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time projectile geometry configuration for BallisticNWave.",
+                "additionalProperties": false,
+                "properties": {
+                    "caliber_mm": {
+                        "type": "number",
+                        "minimum": 1.0,
+                        "maximum": 500.0,
+                        "default": 5.56,
+                        "description": "Projectile diameter (caliber) in millimeters (1.0..=500.0)."
+                    },
+                    "projectile_length_mm": {
+                        "type": "number",
+                        "minimum": 2.0,
+                        "maximum": 3000.0,
+                        "default": 23.0,
+                        "description": "Projectile length in millimeters (2.0..=3000.0)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = BALLISTIC_NWAVE_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            BALLISTIC_NWAVE_CONFIG_KEYS,
+        )?;
+
+        let params = BallisticNWaveParams {
+            mach_number: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            miss_distance_m: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            downrange_distance_m: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            ambient_temp_c: resolve_param_value(node_type, resolved_params, &metas[3])?,
+        };
+        let node =
+            BallisticNWave::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 12. FireballTurbulence (Phase 2)
+// ============================================================================
+
+static FIREBALL_TURBULENCE_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const FIREBALL_TURBULENCE_CONFIG_KEYS: &[&str] = &["band_count"];
+
+/// Built-in factory for [`FireballTurbulence`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FireballTurbulenceFactory;
+
+impl FireballTurbulenceFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(
+            &FIREBALL_TURBULENCE_PARAM_SPECS,
+            &FIREBALL_TURBULENCE_PARAMS,
+        )
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<FireballTurbulenceConfig, GraphError> {
+        let node_type = FIREBALL_TURBULENCE_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            FIREBALL_TURBULENCE_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "band_count",
+            MIN_TURBULENCE_BANDS as u64,
+            MAX_TURBULENCE_BANDS as u64,
+            Some("4"),
+        )?;
+        let cfg: FireballTurbulenceConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for FireballTurbulenceFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &FIREBALL_TURBULENCE_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time convective filter bank configuration for FireballTurbulence.",
+                "additionalProperties": false,
+                "properties": {
+                    "band_count": {
+                        "type": "integer",
+                        "minimum": MIN_TURBULENCE_BANDS,
+                        "maximum": MAX_TURBULENCE_BANDS,
+                        "default": 4,
+                        "description": "Number of parallel ZDF SVF convective turbulence filter bands (2..=8)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = FIREBALL_TURBULENCE_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            FIREBALL_TURBULENCE_CONFIG_KEYS,
+        )?;
+
+        let params = FireballTurbulenceParams {
+            gas_temp_k: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            expansion_rate: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            crackle_density: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            crackle_skewness: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            rumble_decay_s: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            pressure_scale_pa: resolve_param_value(node_type, resolved_params, &metas[5])?,
+        };
+        let node = FireballTurbulence::new(cfg, params)
+            .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 13. CoupledFrictionModal (Phase 2)
+// ============================================================================
+
+static COUPLED_FRICTION_MODAL_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const COUPLED_FRICTION_MODAL_CONFIG_KEYS: &[&str] =
+    &["material", "mode_count", "oversample_factor"];
+
+/// Built-in factory for [`CoupledFrictionModal`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CoupledFrictionModalFactory;
+
+impl CoupledFrictionModalFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(
+            &COUPLED_FRICTION_MODAL_PARAM_SPECS,
+            &COUPLED_FRICTION_MODAL_PARAMS,
+        )
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<CoupledFrictionModalConfig, GraphError> {
+        let node_type = COUPLED_FRICTION_MODAL_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            COUPLED_FRICTION_MODAL_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_enum_field(node_type, node_id, config, "material", MATERIAL_VARIANTS)?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "mode_count",
+            1,
+            MAX_COUPLED_MODES as u64,
+            Some("16"),
+        )?;
+        check_oversample_field(node_type, node_id, config)?;
+        let cfg: CoupledFrictionModalConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for CoupledFrictionModalFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &COUPLED_FRICTION_MODAL_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time material, coupled modal resonator count, and oversampling configuration for CoupledFrictionModal.",
+                "additionalProperties": false,
+                "properties": {
+                    "material": {
+                        "type": "string",
+                        "enum": ["steel", "aluminum", "concrete", "glass", "wood", "brass"],
+                        "default": "steel",
+                        "description": "Canonical physical material preset governing coupled modal ratios and Rayleigh damping."
+                    },
+                    "mode_count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_COUPLED_MODES,
+                        "default": 16,
+                        "description": "Number of coupled internal trapezoidal modal resonators (1..=64)."
+                    },
+                    "oversample_factor": oversample_factor_schema(
+                        4,
+                        "Substep oversampling factor for two-way LuGre/Stribeck modal coupling (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted)."
+                    )
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = COUPLED_FRICTION_MODAL_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            COUPLED_FRICTION_MODAL_CONFIG_KEYS,
+        )?;
+
+        let params = CoupledFrictionModalParams {
+            slide_velocity_mps: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            normal_force_n: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            mu_static: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            mu_kinetic: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            stribeck_vel_mps: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            size_scale: resolve_param_value(node_type, resolved_params, &metas[5])?,
+            damping_scale: resolve_param_value(node_type, resolved_params, &metas[6])?,
+        };
+        let node = CoupledFrictionModal::new(cfg, params)
+            .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 14. AeolianWhoosh (Phase 2)
+// ============================================================================
+
+static AEOLIAN_WHOOSH_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const AEOLIAN_WHOOSH_CONFIG_KEYS: &[&str] = &["cavity_mode", "strouhal_number"];
+const CAVITY_MODE_VARIANTS: &[&str] = &["None", "Helmholtz"];
+
+/// Built-in factory for [`AeolianWhoosh`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AeolianWhooshFactory;
+
+impl AeolianWhooshFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&AEOLIAN_WHOOSH_PARAM_SPECS, &AEOLIAN_WHOOSH_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<AeolianWhooshConfig, GraphError> {
+        let node_type = AEOLIAN_WHOOSH_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            AEOLIAN_WHOOSH_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_enum_field(
+            node_type,
+            node_id,
+            config,
+            "cavity_mode",
+            CAVITY_MODE_VARIANTS,
+        )?;
+        check_f64_range_field(node_type, node_id, config, "strouhal_number", 0.05, 0.50)?;
+        let cfg: AeolianWhooshConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for AeolianWhooshFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &AEOLIAN_WHOOSH_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time cavity resonator mode and Strouhal number configuration for AeolianWhoosh.",
+                "additionalProperties": false,
+                "properties": {
+                    "cavity_mode": {
+                        "type": "string",
+                        "enum": ["None", "Helmholtz"],
+                        "default": "None",
+                        "description": "None for pure vortex shedding and dipole turbulence; Helmholtz adds a high-Q cavity whistle resonator at cavity_freq_hz."
+                    },
+                    "strouhal_number": {
+                        "type": "number",
+                        "minimum": 0.05,
+                        "maximum": 0.50,
+                        "default": 0.20,
+                        "description": "Dimensionless Strouhal vortex-shedding number governing f_s = St * v / d (0.05..=0.50)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = AEOLIAN_WHOOSH_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            AEOLIAN_WHOOSH_CONFIG_KEYS,
+        )?;
+
+        let params = AeolianWhooshParams {
+            airspeed_mps: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            object_diameter_m: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            turbulence: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            cavity_freq_hz: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            pressure_scale_pa: resolve_param_value(node_type, resolved_params, &metas[4])?,
+        };
+        let node =
+            AeolianWhoosh::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 15. ElectricArc (Phase 2)
+// ============================================================================
+
+static ELECTRIC_ARC_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const ELECTRIC_ARC_CONFIG_KEYS: &[&str] = &["arc_mode", "oversample_factor"];
+const ARC_MODE_VARIANTS: &[&str] = &["AcMains", "HighVoltagePulse", "SingleBolt"];
+
+/// Built-in factory for [`ElectricArc`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ElectricArcFactory;
+
+impl ElectricArcFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&ELECTRIC_ARC_PARAM_SPECS, &ELECTRIC_ARC_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<ElectricArcConfig, GraphError> {
+        let node_type = ELECTRIC_ARC_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            ELECTRIC_ARC_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_enum_field(node_type, node_id, config, "arc_mode", ARC_MODE_VARIANTS)?;
+        check_oversample_field(node_type, node_id, config)?;
+        let cfg: ElectricArcConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for ElectricArcFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &ELECTRIC_ARC_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time spark discharge topology and oversampling configuration for ElectricArc.",
+                "additionalProperties": false,
+                "properties": {
+                    "arc_mode": {
+                        "type": "string",
+                        "enum": ["AcMains", "HighVoltagePulse", "SingleBolt"],
+                        "default": "HighVoltagePulse",
+                        "description": "AcMains for continuous full-wave AC arc + mains hum; HighVoltagePulse for spark-gap/Tesla coil pulse train; SingleBolt for event-triggered lightning/ESD."
+                    },
+                    "oversample_factor": oversample_factor_schema(
+                        4,
+                        "Substep oversampling factor for plasma air-snap steepening and nonlinear magnetic core hum (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted)."
+                    )
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = ELECTRIC_ARC_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(node_type, resolved_params, metas, ELECTRIC_ARC_CONFIG_KEYS)?;
+
+        let params = ElectricArcParams {
+            pulse_rate_hz: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            voltage_kv: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            gap_mm: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            stability: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            hum_mix: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            pressure_scale_pa: resolve_param_value(node_type, resolved_params, &metas[5])?,
+        };
+        let node =
+            ElectricArc::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 16. AtmosphericPropagation (Phase 2)
+// ============================================================================
+
+static ATMOSPHERIC_PROPAGATION_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const ATMOSPHERIC_PROPAGATION_CONFIG_KEYS: &[&str] = &["apply_propagation_delay", "max_distance_m"];
+
+/// Built-in factory for [`AtmosphericPropagation`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AtmosphericPropagationFactory;
+
+impl AtmosphericPropagationFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        fx_params_spec(
+            &ATMOSPHERIC_PROPAGATION_PARAM_SPECS,
+            ATMOSPHERIC_PROPAGATION_PARAMS,
+        )
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<AtmosphericPropagationConfig, GraphError> {
+        let node_type = ATMOSPHERIC_PROPAGATION_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            ATMOSPHERIC_PROPAGATION_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_bool_field(node_type, node_id, config, "apply_propagation_delay")?;
+        check_f64_range_field(node_type, node_id, config, "max_distance_m", 1.0, 20_000.0)?;
+        let cfg: AtmosphericPropagationConfig =
+            deserialize_typed_config(node_type, node_id, config)?;
+        if !cfg.max_distance_m.is_finite() || !(1.0..=20_000.0).contains(&cfg.max_distance_m) {
+            return Err(GraphError::SchemaValidation {
+                json_pointer: config_pointer(node_id, &["max_distance_m"]),
+                message: format!(
+                    "`max_distance_m` = {} on `{node_type}` is outside valid bounds [1.0..=20000.0]",
+                    cfg.max_distance_m
+                ),
+                suggestion: None,
+            });
+        }
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for AtmosphericPropagationFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &ATMOSPHERIC_PROPAGATION_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time time-of-flight delay mode and delay buffer distance capacity for AtmosphericPropagation.",
+                "additionalProperties": false,
+                "properties": {
+                    "apply_propagation_delay": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "When false, subtracts initial static time-of-flight delay so game assets start at t = 0 while preserving differential ground bounce and relative Doppler; when true, applies full physical r1 / c(T) delay."
+                    },
+                    "max_distance_m": {
+                        "type": "number",
+                        "minimum": 1.0,
+                        "maximum": 20000.0,
+                        "default": 1000.0,
+                        "description": "Maximum propagation distance in meters used to pre-allocate the fractional delay buffer (1.0..=20000.0)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = ATMOSPHERIC_PROPAGATION_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            ATMOSPHERIC_PROPAGATION_CONFIG_KEYS,
+        )?;
+
+        let params = AtmosphericPropagationParams {
+            distance_m: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            source_height_m: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            listener_height_m: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            ground_flow_resistivity: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            temp_c: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            humidity_pct: resolve_param_value(node_type, resolved_params, &metas[5])?,
+            pressure_kpa: resolve_param_value(node_type, resolved_params, &metas[6])?,
+        };
+        let node = AtmosphericPropagation::new(cfg, params)
+            .map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 17. AcousticSpace (Phase 2)
+// ============================================================================
+
+static ACOUSTIC_SPACE_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const ACOUSTIC_SPACE_CONFIG_KEYS: &[&str] = &["space_mode", "room_dimensions_m", "terrain_preset"];
+const SPACE_MODE_VARIANTS: &[&str] = &["IndoorShoebox", "OutdoorTerrain"];
+const TERRAIN_PRESET_VARIANTS: &[&str] = &["open_valley", "forest", "urban_canyon", "mountain"];
+
+/// Built-in factory for [`AcousticSpace`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AcousticSpaceFactory;
+
+impl AcousticSpaceFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        fx_params_spec(&ACOUSTIC_SPACE_PARAM_SPECS, ACOUSTIC_SPACE_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<AcousticSpaceConfig, GraphError> {
+        let node_type = ACOUSTIC_SPACE_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            ACOUSTIC_SPACE_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_enum_field(
+            node_type,
+            node_id,
+            config,
+            "space_mode",
+            SPACE_MODE_VARIANTS,
+        )?;
+        check_enum_field(
+            node_type,
+            node_id,
+            config,
+            "terrain_preset",
+            TERRAIN_PRESET_VARIANTS,
+        )?;
+
+        if let Some(dims_val) = config.get("room_dimensions_m") {
+            let dims_ptr = config_pointer(node_id, &["room_dimensions_m"]);
+            let Some(arr) = dims_val.as_array() else {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: dims_ptr,
+                    message: format!(
+                        "invalid type for `room_dimensions_m` on `{node_type}`: expected [length_m, width_m, height_m] array of 3 numbers in [1.0..=200.0]"
+                    ),
+                    suggestion: None,
+                });
+            };
+            if arr.len() != 3 {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: dims_ptr,
+                    message: format!(
+                        "`room_dimensions_m` on `{node_type}` must have exactly 3 elements [length_m, width_m, height_m], got {}",
+                        arr.len()
+                    ),
+                    suggestion: None,
+                });
+            }
+            for (idx, elem) in arr.iter().enumerate() {
+                let idx_s = idx.to_string();
+                let elem_ptr = config_pointer(node_id, &["room_dimensions_m", &idx_s]);
+                match elem.as_f64() {
+                    Some(v) if v.is_finite() && (1.0..=200.0).contains(&v) => {}
+                    Some(v) => {
+                        return Err(GraphError::SchemaValidation {
+                            json_pointer: elem_ptr,
+                            message: format!(
+                                "`room_dimensions_m[{idx}]` = {v} on `{node_type}` is outside valid bounds [1.0..=200.0]"
+                            ),
+                            suggestion: None,
+                        });
+                    }
+                    None => {
+                        return Err(GraphError::SchemaValidation {
+                            json_pointer: elem_ptr,
+                            message: format!(
+                                "invalid type for `room_dimensions_m[{idx}]` on `{node_type}`: expected finite number in [1.0..=200.0]"
+                            ),
+                            suggestion: None,
+                        });
+                    }
+                }
+            }
+        }
+
+        let cfg: AcousticSpaceConfig = deserialize_typed_config(node_type, node_id, config)?;
+        for (idx, &dim) in cfg.room_dimensions_m.iter().enumerate() {
+            if !dim.is_finite() || !(1.0..=200.0).contains(&dim) {
+                let idx_s = idx.to_string();
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: config_pointer(node_id, &["room_dimensions_m", &idx_s]),
+                    message: format!(
+                        "`room_dimensions_m[{idx}]` = {dim} on `{node_type}` is outside valid bounds [1.0..=200.0]"
+                    ),
+                    suggestion: None,
+                });
+            }
+        }
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for AcousticSpaceFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &ACOUSTIC_SPACE_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time spatial reverberation mode, shoebox room dimensions, and outdoor terrain reflector preset for AcousticSpace.",
+                "additionalProperties": false,
+                "properties": {
+                    "space_mode": {
+                        "type": "string",
+                        "enum": ["IndoorShoebox", "OutdoorTerrain"],
+                        "default": "IndoorShoebox",
+                        "description": "IndoorShoebox synthesizes 1st/2nd-order image-source early reflections + 8-ch Hadamard FDN; OutdoorTerrain synthesizes velvet-noise terrain reflectors + air-absorbed horizon FDN."
+                    },
+                    "room_dimensions_m": {
+                        "type": "array",
+                        "default": [8.0, 6.0, 3.2],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                            "type": "number",
+                            "minimum": 1.0,
+                            "maximum": 200.0
+                        },
+                        "description": "Shoebox room dimensions [length_m, width_m, height_m] in meters (each 1.0..=200.0)."
+                    },
+                    "terrain_preset": {
+                        "type": "string",
+                        "enum": ["open_valley", "forest", "urban_canyon", "mountain"],
+                        "default": "open_valley",
+                        "description": "Outdoor terrain reflector distribution profile used in OutdoorTerrain mode."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = ACOUSTIC_SPACE_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            ACOUSTIC_SPACE_CONFIG_KEYS,
+        )?;
+
+        let params = AcousticSpaceParams {
+            wall_absorption: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            rt60_s: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            early_mix: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            wet_mix: resolve_param_value(node_type, resolved_params, &metas[3])?,
+        };
+        let node =
+            AcousticSpace::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 18. SpatialPanner (Phase 2)
+// ============================================================================
+
+static SPATIAL_PANNER_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const SPATIAL_PANNER_CONFIG_KEYS: &[&str] = &["enable_itd"];
+
+/// Built-in factory for [`SpatialPanner`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SpatialPannerFactory;
+
+impl SpatialPannerFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        fx_params_spec(&SPATIAL_PANNER_PARAM_SPECS, SPATIAL_PANNER_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<SpatialPannerConfig, GraphError> {
+        let node_type = SPATIAL_PANNER_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            SPATIAL_PANNER_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_bool_field(node_type, node_id, config, "enable_itd")?;
+        deserialize_typed_config(node_type, node_id, config)
+    }
+}
+
+impl NodeFactory for SpatialPannerFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &SPATIAL_PANNER_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time binaural ITD micro-delay configuration for SpatialPanner.",
+                "additionalProperties": false,
+                "properties": {
+                    "enable_itd": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Enables Woodworth spherical-head interaural time difference (ITD) micro-delay on the contralateral ear (<= 0.7 ms)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = SPATIAL_PANNER_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(
+            node_type,
+            resolved_params,
+            metas,
+            SPATIAL_PANNER_CONFIG_KEYS,
+        )?;
+
+        let params = SpatialPannerParams {
+            azimuth_deg: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            width: resolve_param_value(node_type, resolved_params, &metas[1])?,
+        };
+        let node =
+            SpatialPanner::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
         Ok(Box::new(node))
     }
 }

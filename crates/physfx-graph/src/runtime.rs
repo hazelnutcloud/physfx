@@ -462,6 +462,55 @@ impl CompiledGraph {
         None
     }
 
+    /// Queries the maximum physical direct-path acoustic arrival delay (seconds) across all
+    /// `AtmosphericPropagation` nodes in the compiled graph, using their post-jitter resolved
+    /// `distance_m`, `source_height_m`, `listener_height_m`, and `temp_c`.
+    ///
+    /// Always reports the true physical delay (`r1 / c(T)`) regardless of each node's
+    /// `apply_propagation_delay` setting. Returns `None` when the graph contains no
+    /// `AtmosphericPropagation` nodes.
+    pub fn physical_arrival_delay_s(&self) -> Option<f64> {
+        let mut max_delay: Option<f64> = None;
+        let defaults = physfx_fx::propagation::AtmosphericPropagationParams::default();
+        for node in &self.nodes {
+            if node.dsp.descriptor().type_name
+                != physfx_fx::propagation::ATMOSPHERIC_PROPAGATION_DESCRIPTOR.type_name
+            {
+                continue;
+            }
+            let params = self.resolved_node_params.get(&node.id);
+            let distance_m = params
+                .and_then(|p| p.get("distance_m"))
+                .copied()
+                .unwrap_or(defaults.distance_m);
+            let source_height_m = params
+                .and_then(|p| p.get("source_height_m"))
+                .copied()
+                .unwrap_or(defaults.source_height_m);
+            let listener_height_m = params
+                .and_then(|p| p.get("listener_height_m"))
+                .copied()
+                .unwrap_or(defaults.listener_height_m);
+            let temp_c = params
+                .and_then(|p| p.get("temp_c"))
+                .copied()
+                .unwrap_or(defaults.temp_c);
+            let delay = physfx_fx::propagation::compute_arrival_delay_s(
+                distance_m,
+                source_height_m,
+                listener_height_m,
+                temp_c,
+            );
+            if delay.is_finite() {
+                max_delay = Some(match max_delay {
+                    Some(prev) => prev.max(delay),
+                    None => delay,
+                });
+            }
+        }
+        max_delay
+    }
+
     /// Lists all declared output bus names in deterministic sorted order.
     pub fn output_names(&self) -> Vec<&str> {
         self.outputs.iter().map(|o| o.name.as_str()).collect()
