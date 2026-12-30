@@ -1,0 +1,62 @@
+[
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 440.0,
+    "description": "Dense isotropic steel plate/bar modal distribution with low Rayleigh loss and crisp metallic sustain.",
+    "material": "steel",
+    "rayleigh_alpha0": 0.65,
+    "rayleigh_beta": 8e-9,
+    "residual_cutoff_hz": 3200.0,
+    "residual_decay_ms": 3.5
+  },
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 520.0,
+    "description": "Lightweight bright aluminum alloy with elevated fundamental and slightly faster upper-band viscoelastic damping.",
+    "material": "aluminum",
+    "rayleigh_alpha0": 0.95,
+    "rayleigh_beta": 1.2e-8,
+    "residual_cutoff_hz": 3600.0,
+    "residual_decay_ms": 3.8
+  },
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 195.0,
+    "description": "Porous mineral masonry with dense clustered low modes and heavy viscoelastic attenuation.",
+    "material": "concrete",
+    "rayleigh_alpha0": 18.0,
+    "rayleigh_beta": 1.2e-6,
+    "residual_cutoff_hz": 1800.0,
+    "residual_decay_ms": 8.5
+  },
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 780.0,
+    "description": "Sparse high-Q crystalline silicate modes with wide frequency spacing and clear ringing partials.",
+    "material": "glass",
+    "rayleigh_alpha0": 0.8,
+    "rayleigh_beta": 5e-9,
+    "residual_cutoff_hz": 4500.0,
+    "residual_decay_ms": 2.5
+  },
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 260.0,
+    "description": "Orthotropic hardwood resonance with warm mid-low modes and rapid high-frequency viscoelastic loss.",
+    "material": "wood",
+    "rayleigh_alpha0": 12.0,
+    "rayleigh_beta": 4.5e-7,
+    "residual_cutoff_hz": 2200.0,
+    "residual_decay_ms": 6.5
+  },
+  {
+    "anchor_mode_count": 16,
+    "base_freq_hz": 340.0,
+    "description": "Warm bell-like copper-zinc alloy with quasi-harmonic lower partials and long golden sustain.",
+    "material": "brass",
+    "rayleigh_alpha0": 0.5,
+    "rayleigh_beta": 9.5e-9,
+    "residual_cutoff_hz": 2800.0,
+    "residual_decay_ms": 4.0
+  }
+]

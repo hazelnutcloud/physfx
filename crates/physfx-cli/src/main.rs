@@ -1,12 +1,23 @@
 #![forbid(unsafe_code)]
 
-//! `physfx` CLI entry point (Phase 0 skeleton with standardized exit codes & subcommands).
+//! `physfx`: Deterministic, agent-first procedural physics audio CLI.
 
+mod io_patch;
+mod presets;
+
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
-use physfx_engine::ExitStatusCode;
+use physfx_analysis::{AnalyzeOptions, TelemetryReport};
+use physfx_engine::{EngineError, ExitStatusCode, RenderRequest, ResourceLimits};
+use physfx_graph::GraphError;
+use physfx_io::IoError;
+use serde_json::{Value, json};
+
+use crate::io_patch::{CliError, load_patch, parse_macro_overrides, parse_stems};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -27,6 +38,7 @@ struct Cli {
 enum Command {
     /// Render a single patch to audio with optional stems, telemetry, and spectrogram plot
     Render {
+        /// Path to `.physfx.json` / `.toml` patch, or `-` to read from stdin
         patch: PathBuf,
         #[arg(short, long)]
         output: PathBuf,
@@ -66,7 +78,12 @@ enum Command {
         snap_cycles: bool,
     },
     /// Validate patch syntax, bounds, expressions, and DAG topology without rendering
-    Validate { patch: PathBuf },
+    Validate {
+        /// Path to `.physfx.json` / `.toml` patch, or `-` to read from stdin
+        patch: PathBuf,
+        #[arg(long = "set")]
+        set_macros: Vec<String>,
+    },
     /// Run acoustic telemetry (and optional MR-STFT reference diff) on any audio file
     Analyze {
         target: PathBuf,
@@ -100,10 +117,8 @@ enum Command {
     },
     /// List or scaffold starter patches and physical material modal tables
     Preset {
-        action: String,
-        name: Option<String>,
-        #[arg(short, long)]
-        output: Option<PathBuf>,
+        #[command(subcommand)]
+        action: PresetCommand,
     },
     /// Start sandboxed stdio MCP server
     Mcp {
@@ -116,44 +131,67 @@ enum Command {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum PresetCommand {
+    /// List built-in Phase 1 starter patches and canonical physical material tables
+    List,
+    /// Emit a starter patch or canonical material table to stdout or a file
+    Init {
+        /// Preset name (see `physfx preset list`)
+        name: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let code = match cli.command {
-        Command::Schema { list: true, .. } => {
-            let entries: Vec<_> = physfx_graph::all_node_descriptors()
-                .into_iter()
-                .map(|d| {
-                    serde_json::json!({
-                        "type": d.type_name,
-                        "category": d.category,
-                        "summary": d.summary,
-                    })
-                })
-                .collect();
-            match serde_json::to_string_pretty(&entries) {
-                Ok(s) => {
-                    println!("{s}");
-                    ExitStatusCode::Success
-                }
-                Err(e) => {
-                    eprintln!("schema list serialization error: {e}");
-                    ExitStatusCode::IoOrRuntime
-                }
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            if matches!(
+                err.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) {
+                let _ = err.print();
+                return ExitCode::from(ExitStatusCode::Success as u8);
             }
-        }
-        Command::Schema { all: true, .. } => {
-            let schema = physfx_graph::patch_json_schema();
-            match serde_json::to_string_pretty(&schema) {
-                Ok(s) => {
-                    println!("{s}");
-                    ExitStatusCode::Success
-                }
-                Err(e) => {
-                    eprintln!("schema serialization error: {e}");
-                    ExitStatusCode::IoOrRuntime
-                }
+            let json_mode = std::env::args_os().any(|arg| arg == "--json");
+            if json_mode {
+                emit_invalid_args_error(&err.to_string(), true);
+            } else {
+                let _ = err.print();
             }
+            return ExitCode::from(ExitStatusCode::InvalidArgs as u8);
         }
+    };
+
+    let json_mode = cli.json;
+    let result = match cli.command {
+        Command::Render {
+            patch,
+            output,
+            set_macros,
+            stems,
+            analyze,
+            plot,
+        } => cmd_render(patch, output, set_macros, stems, analyze, plot, json_mode),
+        Command::Validate { patch, set_macros } => cmd_validate(patch, set_macros, json_mode),
+        Command::Schema { list, node, all } => cmd_schema(list, node, all),
+        Command::Analyze {
+            target,
+            reference,
+            plot,
+        } => cmd_analyze(target, reference, plot, json_mode),
+        Command::Preset { action } => cmd_preset(action, json_mode),
+        Command::Batch { .. } => Err(CliError::Engine(EngineError::NotImplemented(
+            "batch variation rendering is scheduled for Phase 2",
+        ))),
+        Command::Loop { .. } => Err(CliError::Engine(EngineError::NotImplemented(
+            "seamless loop rendering is scheduled for Phase 3A",
+        ))),
+        Command::Optimize { .. } => Err(CliError::Engine(EngineError::NotImplemented(
+            "reference parameter optimization is scheduled for Phase 3A",
+        ))),
         Command::Mcp {
             sandbox_dir,
             max_duration_s,
@@ -161,31 +199,364 @@ fn main() -> ExitCode {
         } => {
             let _cfg = physfx_mcp::McpServerConfig {
                 sandbox_dir,
-                limits: physfx_engine::ResourceLimits {
+                limits: ResourceLimits {
                     max_duration_s,
                     max_batch_count: max_batch,
-                    ..physfx_engine::ResourceLimits::default()
+                    ..ResourceLimits::default()
                 },
             };
-            if cli.json {
-                println!(
-                    "{{\"status\":\"error\",\"code\":\"not_implemented\",\"message\":\"MCP server is scheduled for Phase 4\"}}"
-                );
-            } else {
-                eprintln!("MCP server is scheduled for Phase 4");
-            }
-            ExitStatusCode::IoOrRuntime
-        }
-        _ => {
-            if cli.json {
-                println!(
-                    "{{\"status\":\"error\",\"code\":\"not_implemented\",\"message\":\"Phase 0 skeleton: command implementation starts in Phase 1\"}}"
-                );
-            } else {
-                eprintln!("Phase 0 skeleton: command implementation starts in Phase 1");
-            }
-            ExitStatusCode::IoOrRuntime
+            Err(CliError::Engine(EngineError::NotImplemented(
+                "MCP server is scheduled for Phase 4",
+            )))
         }
     };
-    ExitCode::from(code as u8)
+
+    match result {
+        Ok(()) => ExitCode::from(ExitStatusCode::Success as u8),
+        Err(CliError::InvalidArgs(message)) => {
+            emit_invalid_args_error(&message, json_mode);
+            ExitCode::from(ExitStatusCode::InvalidArgs as u8)
+        }
+        Err(CliError::Engine(err)) => {
+            emit_engine_error(&err, json_mode);
+            ExitCode::from(err.exit_code() as u8)
+        }
+    }
+}
+
+fn cmd_render(
+    patch_path: PathBuf,
+    output_path: PathBuf,
+    set_macros: Vec<String>,
+    raw_stems: Vec<String>,
+    analyze: bool,
+    plot: Option<PathBuf>,
+    json_mode: bool,
+) -> Result<(), CliError> {
+    if plot.is_some() {
+        return Err(CliError::Engine(EngineError::NotImplemented(
+            "render --plot spectrogram export is scheduled for Phase 2",
+        )));
+    }
+
+    let macro_overrides = parse_macro_overrides(&set_macros)?;
+    let stems = parse_stems(&raw_stems)?;
+    let loaded = load_patch(&patch_path)?;
+
+    let req = RenderRequest {
+        macro_overrides,
+        stems,
+        analyze,
+        limits: ResourceLimits::default(),
+    };
+
+    let mut rendered = physfx_engine::render_patch(&loaded.patch, Some(&loaded.raw_bytes), &req)?;
+    let written = physfx_engine::write_render_outputs(&loaded.patch, &mut rendered, &output_path)?;
+
+    if json_mode {
+        if analyze {
+            let telemetry = rendered.telemetry.as_ref().ok_or_else(|| {
+                CliError::Engine(EngineError::Io(IoError::InvalidInput(
+                    "telemetry report missing despite --analyze".to_string(),
+                )))
+            })?;
+            write_pretty_json_str(serde_json::to_string_pretty(telemetry))?;
+        } else {
+            let stem_map: BTreeMap<String, String> = written
+                .stem_paths
+                .iter()
+                .map(|(k, p)| (k.clone(), p.to_string_lossy().into_owned()))
+                .collect();
+            let duration_s = (rendered.main.frames() as f64) / rendered.sample_rate.as_f64();
+            let payload = json!({
+                "status": "ok",
+                "output_path": written.main_path.to_string_lossy(),
+                "stems": stem_map,
+                "duration_s": duration_s,
+                "render_time_ms": rendered.render_time_ms,
+                "pdc_total_latency_samples": rendered.pdc_total_latency_samples,
+                "patch_sha256": rendered.patch_sha256,
+                "seed": rendered.seed,
+                "resolved_macros": rendered.resolved_macros,
+            });
+            write_pretty_json_str(serde_json::to_string_pretty(&payload))?;
+        }
+    } else {
+        let duration_s = (rendered.main.frames() as f64) / rendered.sample_rate.as_f64();
+        println!(
+            "Rendered {} ({:.3} s, {} Hz, {}ch, PDC {} samples) in {:.2} ms",
+            written.main_path.display(),
+            duration_s,
+            rendered.sample_rate.as_u32(),
+            rendered.main.channel_count(),
+            rendered.pdc_total_latency_samples,
+            rendered.render_time_ms,
+        );
+        if !written.stem_paths.is_empty() {
+            let stems_summary = written
+                .stem_paths
+                .iter()
+                .map(|(name, path)| format!("{name}={}", path.display()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("  stems: {stems_summary}");
+        }
+        if let Some(telemetry) = &rendered.telemetry {
+            print_human_telemetry(telemetry);
+        }
+    }
+
+    Ok(())
+}
+
+fn cmd_validate(
+    patch_path: PathBuf,
+    set_macros: Vec<String>,
+    json_mode: bool,
+) -> Result<(), CliError> {
+    let macro_overrides = parse_macro_overrides(&set_macros)?;
+    let loaded = load_patch(&patch_path)?;
+    let report =
+        physfx_engine::validate_patch(&loaded.patch, &macro_overrides, &ResourceLimits::default())?;
+
+    if json_mode {
+        write_pretty_json_str(serde_json::to_string_pretty(&report))?;
+    } else {
+        println!(
+            "Valid patch `{}` (v{}, {} Hz, {}ch, {:.3} s, {} nodes, PDC {} samples, outputs: {})",
+            report.patch_name,
+            report.schema_version,
+            report.sample_rate,
+            report.channels,
+            report.duration_s,
+            report.node_count,
+            report.pdc_total_latency_samples,
+            report.outputs.join(", "),
+        );
+    }
+    Ok(())
+}
+
+fn cmd_schema(list: bool, node: Option<String>, all: bool) -> Result<(), CliError> {
+    let selected_count = usize::from(list) + usize::from(node.is_some()) + usize::from(all);
+    if selected_count == 0 {
+        return Err(CliError::InvalidArgs(
+            "missing schema mode: specify one of --list, --node <NAME>, or --all".to_string(),
+        ));
+    }
+    if selected_count > 1 {
+        return Err(CliError::InvalidArgs(
+            "conflicting schema flags: specify only one of --list, --node <NAME>, or --all"
+                .to_string(),
+        ));
+    }
+
+    let registry = physfx_graph::default_registry();
+
+    if list {
+        let entries: Vec<Value> = registry
+            .descriptors()
+            .into_iter()
+            .map(|d| {
+                let ports: Vec<Value> = d
+                    .ports
+                    .iter()
+                    .map(|p| {
+                        json!({
+                            "name": p.name,
+                            "port_type": p.port_type,
+                            "direction": p.direction,
+                            "domain": p.domain,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "type": d.type_name,
+                    "category": d.category,
+                    "summary": d.summary,
+                    "ports": ports,
+                })
+            })
+            .collect();
+        write_pretty_json_str(serde_json::to_string_pretty(&entries))?;
+        return Ok(());
+    }
+
+    if let Some(name) = node {
+        if let Some(schema) = registry.node_json_schema(&name) {
+            write_pretty_json_str(serde_json::to_string_pretty(&schema))?;
+            return Ok(());
+        }
+        let suggestion = registry.suggest_node_type(&name);
+        return Err(CliError::Engine(EngineError::Graph(
+            GraphError::SchemaValidation {
+                json_pointer: "/nodes".to_string(),
+                message: format!("unknown node type `{name}`"),
+                suggestion,
+            },
+        )));
+    }
+
+    let bundle = physfx_graph::full_schema_bundle(&registry);
+    write_pretty_json_str(serde_json::to_string_pretty(&bundle))?;
+    Ok(())
+}
+
+fn cmd_analyze(
+    target: PathBuf,
+    reference: Option<PathBuf>,
+    plot: Option<PathBuf>,
+    json_mode: bool,
+) -> Result<(), CliError> {
+    if reference.is_some() {
+        return Err(CliError::Engine(EngineError::NotImplemented(
+            "analyze --reference MR-STFT comparison is scheduled for Phase 2",
+        )));
+    }
+    if plot.is_some() {
+        return Err(CliError::Engine(EngineError::NotImplemented(
+            "analyze --plot spectrogram export is scheduled for Phase 2",
+        )));
+    }
+
+    let decoded = physfx_io::read_audio_file(&target).map_err(EngineError::Io)?;
+    let slices = decoded.as_slices();
+    let opts = AnalyzeOptions {
+        output_path: Some(target.to_string_lossy().into_owned()),
+        render_time_ms: 0.0,
+        pdc_total_latency_samples: 0,
+        trimmed_peak_time_ms: None,
+        physical_arrival_delay_s: None,
+        measure_loop_seam: false,
+    };
+    let report = physfx_analysis::analyze_buffer(&slices, decoded.sample_rate, &opts)
+        .map_err(EngineError::Analysis)?;
+
+    if json_mode {
+        write_pretty_json_str(serde_json::to_string_pretty(&report))?;
+    } else {
+        println!(
+            "Analyzed {} ({:.3} s, {} Hz, {}ch)",
+            target.display(),
+            report.duration_s,
+            decoded.sample_rate.as_u32(),
+            decoded.channels.as_usize(),
+        );
+        print_human_telemetry(&report);
+    }
+
+    Ok(())
+}
+
+fn cmd_preset(action: PresetCommand, json_mode: bool) -> Result<(), CliError> {
+    match action {
+        PresetCommand::List => {
+            if json_mode {
+                let catalog = presets::list_presets_json();
+                write_pretty_json_str(serde_json::to_string_pretty(&catalog))?;
+            } else {
+                println!("Starter patches:");
+                for p in presets::starter_patches() {
+                    println!("  {:<22} [{}] {}", p.name, p.category, p.description);
+                }
+                println!("Material tables:");
+                println!(
+                    "  {:<22} Canonical physical material modal tables (steel, aluminum, concrete, glass, wood, brass)",
+                    presets::CANONICAL_MATERIALS_PRESET_NAME
+                );
+            }
+            Ok(())
+        }
+        PresetCommand::Init { name, output } => {
+            let resolved = presets::resolve_preset(&name)?;
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, resolved.contents.as_bytes())
+                        .map_err(|e| EngineError::Io(IoError::Io(e)))?;
+                    if json_mode {
+                        let payload = json!({
+                            "status": "ok",
+                            "preset": resolved.name,
+                            "kind": resolved.kind,
+                            "output_path": path.to_string_lossy(),
+                        });
+                        write_pretty_json_str(serde_json::to_string_pretty(&payload))?;
+                    } else {
+                        println!("Wrote preset `{}` to {}", resolved.name, path.display());
+                    }
+                }
+                None => {
+                    if resolved.contents.ends_with('\n') {
+                        print!("{}", resolved.contents);
+                    } else {
+                        println!("{}", resolved.contents);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn write_pretty_json_str(res: Result<String, serde_json::Error>) -> Result<(), CliError> {
+    let text = res.map_err(|e| CliError::Engine(EngineError::Io(IoError::Serialize(e))))?;
+    println!("{text}");
+    Ok(())
+}
+
+fn print_human_telemetry(report: &TelemetryReport) {
+    let momentary = report
+        .loudness
+        .momentary_max_lufs
+        .map_or_else(|| "n/a".to_string(), |v| format!("{v:.2} LUFS"));
+    let t60 = report
+        .temporal
+        .effective_decay_t60_ms
+        .map_or_else(|| "n/a".to_string(), |v| format!("{v:.1} ms"));
+    println!(
+        "  loudness: true_peak={:.2} dBTP, momentary_max={}, peak_rms_50ms={:.2} dBFS, crest={:.2} dB",
+        report.loudness.true_peak_dbtp,
+        momentary,
+        report.loudness.peak_rms_50ms_dbfs,
+        report.loudness.crest_factor_db,
+    );
+    println!(
+        "  temporal: attack_10_90={:.2} ms, peak={:.2} ms, t60={}, skewness={:.2}",
+        report.temporal.attack_10_to_90_ms,
+        report.temporal.peak_time_ms,
+        t60,
+        report.temporal.pressure_derivative_skewness,
+    );
+    println!(
+        "  sanity:   nan_or_inf={}, silent={}, clipped={}, dc_offset={:.6}",
+        report.sanity.has_nan_or_inf,
+        report.sanity.is_silent,
+        report.sanity.clipped_samples,
+        report.sanity.dc_offset,
+    );
+}
+
+fn emit_engine_error(err: &EngineError, json_mode: bool) {
+    let payload = physfx_engine::error_to_json(err);
+    let formatted = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    if json_mode {
+        println!("{formatted}");
+    } else {
+        eprintln!("{formatted}");
+    }
+}
+
+fn emit_invalid_args_error(message: &str, json_mode: bool) {
+    let payload = json!({
+        "status": "error",
+        "exit_code": ExitStatusCode::InvalidArgs as u8,
+        "code": "invalid_args",
+        "message": message,
+    });
+    let formatted = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    if json_mode {
+        println!("{formatted}");
+    } else {
+        eprintln!("{formatted}");
+    }
 }

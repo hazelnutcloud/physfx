@@ -1,0 +1,203 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "phase1_gunshot_core",
+    "category": "weapon.gunshot",
+    "description": "Phase 1 rifle gunshot core combining parametric FriedlanderBlast muzzle overpressure, steel ModalBank bolt mechanics, macro expressions, automation, and multi-stem outputs"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 0.8,
+    "seed": 42019,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 15.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "barrel_length_m": {
+      "default": 0.4,
+      "min": 0.15,
+      "max": 0.75,
+      "unit": "m",
+      "description": "Rifle barrel length scaling Friedlander positive phase duration"
+    },
+    "cinematic_punch": {
+      "default": 0.65,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Game-feel transient attack and pitch-swept sub-punch blend"
+    },
+    "bolt_size": {
+      "default": 0.24,
+      "min": 0.1,
+      "max": 0.6,
+      "description": "Mechanical receiver and bolt carrier modal size scale"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.muzzle_blast.params.positive_phase_ms",
+        "distribution": "log_normal",
+        "range_pct": 0.08
+      },
+      {
+        "target": "nodes.bolt_body.params.size_scale",
+        "distribution": "uniform",
+        "range_pct": 0.03
+      },
+      {
+        "target": "events.bolt_return.time_s",
+        "distribution": "normal_clamped",
+        "range_abs": 0.004
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "firing_pin",
+      "time_s": 0.002,
+      "target": "bolt_exciter",
+      "velocity": 0.75
+    },
+    {
+      "id": "ignition",
+      "time_s": 0.005,
+      "target": "muzzle_blast",
+      "velocity": 1.0
+    },
+    {
+      "id": "bolt_return",
+      "time_s": 0.068,
+      "target": "bolt_exciter",
+      "velocity": 0.95
+    }
+  ],
+  "automation": [
+    {
+      "target": "nodes.bolt_body.params.damping_scale",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": 1.25,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.07,
+          "value": 2.1,
+          "curve": "linear"
+        },
+        {
+          "time_s": 0.25,
+          "value": 2.4,
+          "curve": "linear"
+        }
+      ]
+    }
+  ],
+  "nodes": {
+    "muzzle_blast": {
+      "type": "FriedlanderBlast",
+      "config": {
+        "mode": "Parametric"
+      },
+      "params": {
+        "peak_pressure_kpa": 45.0,
+        "positive_phase_ms": "0.85 + 0.6 * macros.barrel_length_m",
+        "decay_alpha": 1.8,
+        "rise_time_us": 45.0,
+        "azimuth_deg": 15.0,
+        "weak_shock_broadening": 0.15
+      }
+    },
+    "bolt_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 4.8,
+        "contact_hardness": 0.92,
+        "roughness": 0.25
+      }
+    },
+    "bolt_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 32
+      },
+      "params": {
+        "size_scale": "macros.bolt_size",
+        "damping_scale": 1.25,
+        "inharmonicity": 0.12,
+        "strike_position": 0.35,
+        "residual_mix": 0.22
+      }
+    },
+    "dry_bus": {
+      "type": "utility.Filter",
+      "config": {
+        "filter_type": "HighPass",
+        "slope_db_oct": 12
+      },
+      "params": {
+        "cutoff_hz": 22.0,
+        "q": 0.7071
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 168.0,
+        "mic_overload": 0.55,
+        "transient_attack": "0.15 + 0.35 * macros.cinematic_punch",
+        "sub_punch_db": "6.0 * macros.cinematic_punch",
+        "sub_start_hz": 92.0,
+        "sub_end_hz": 42.0,
+        "sub_decay_ms": 75.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "bolt_exciter.out",
+      "to": "bolt_body.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "muzzle_blast.out",
+      "to": "dry_bus.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "bolt_body.out",
+      "to": "dry_bus.in",
+      "gain_db": 24.0
+    },
+    {
+      "from": "dry_bus.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "dry_bus.out",
+    "mech": "bolt_body.out"
+  }
+}

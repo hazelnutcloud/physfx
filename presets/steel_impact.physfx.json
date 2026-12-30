@@ -1,0 +1,134 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "steel_impact",
+    "category": "impact.metal",
+    "description": "Hertzian ContactExciter striking a 48-mode Rayleigh-damped steel ModalBank through GameFeelMaster with main and dry stems"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 1.5,
+    "seed": 20202,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "impact_velocity_mps": {
+      "default": 6.5,
+      "min": 0.5,
+      "max": 30.0,
+      "unit": "m/s",
+      "description": "Striker collision velocity driving Hertzian peak contact force"
+    },
+    "object_size": {
+      "default": 0.75,
+      "min": 0.15,
+      "max": 4.0,
+      "description": "Characteristic steel object size multiplier (inverse pitch scale)"
+    },
+    "damping": {
+      "default": 1.0,
+      "min": 0.2,
+      "max": 8.0,
+      "description": "Rayleigh frequency-dependent modal damping scale"
+    },
+    "strike_pos": {
+      "default": 0.31,
+      "min": 0.05,
+      "max": 0.95,
+      "description": "Normalized strike location along the steel resonator"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.steel_body.params.size_scale",
+        "distribution": "uniform",
+        "range_pct": 0.03
+      },
+      {
+        "target": "nodes.exciter.params.contact_hardness",
+        "distribution": "normal_clamped",
+        "range_abs": 0.04
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "strike",
+      "time_s": 0.005,
+      "target": "exciter",
+      "velocity": 1.0
+    }
+  ],
+  "nodes": {
+    "exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": "macros.impact_velocity_mps",
+        "contact_hardness": 0.88,
+        "roughness": 0.2
+      }
+    },
+    "steel_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 48
+      },
+      "params": {
+        "size_scale": "macros.object_size",
+        "damping_scale": "macros.damping",
+        "inharmonicity": 0.08,
+        "strike_position": "macros.strike_pos",
+        "residual_mix": 0.18
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 122.0,
+        "mic_overload": 0.15,
+        "transient_attack": 0.25,
+        "sub_punch_db": 2.0,
+        "sub_start_hz": 110.0,
+        "sub_end_hz": 55.0,
+        "sub_decay_ms": 45.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "exciter.out",
+      "to": "steel_body.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "steel_body.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "steel_body.out"
+  }
+}

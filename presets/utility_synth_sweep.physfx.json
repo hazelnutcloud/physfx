@@ -1,0 +1,280 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "utility_synth_sweep",
+    "category": "utility.synth",
+    "description": "Full Phase 1 utility showcase exercising Oscillator, Noise, Envelope, ControlMix, Filter, and 4x oversampled Waveshaper with ControlRate cutoff modulation, continuous automation, and parallel PDC alignment"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 1.0,
+    "seed": 30303,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 15.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "base_freq_hz": {
+      "default": 110.0,
+      "min": 40.0,
+      "max": 880.0,
+      "unit": "Hz",
+      "description": "Starting fundamental pitch of the sawtooth oscillator sweep"
+    },
+    "pitch_ratio": {
+      "default": 1.0,
+      "min": 0.5,
+      "max": 4.0,
+      "description": "Automated pitch sweep multiplier applied to base_freq_hz"
+    },
+    "drive_scale": {
+      "default": 1.0,
+      "min": 0.25,
+      "max": 2.0,
+      "description": "Multiplier scaling waveshaper saturation drive"
+    },
+    "filter_depth_hz": {
+      "default": 4200.0,
+      "min": 400.0,
+      "max": 9000.0,
+      "unit": "Hz",
+      "description": "ControlRate envelope cutoff modulation depth"
+    }
+  },
+  "events": [
+    {
+      "id": "note_on_amp",
+      "time_s": 0.005,
+      "target": "env_amp",
+      "velocity": 1.0,
+      "tag": 0
+    },
+    {
+      "id": "note_on_mod",
+      "time_s": 0.005,
+      "target": "env_mod",
+      "velocity": 1.0,
+      "tag": 0
+    },
+    {
+      "id": "note_off_amp",
+      "time_s": 0.65,
+      "target": "env_amp",
+      "velocity": 1.0,
+      "tag": 1
+    },
+    {
+      "id": "note_off_mod",
+      "time_s": 0.65,
+      "target": "env_mod",
+      "velocity": 1.0,
+      "tag": 1
+    }
+  ],
+  "automation": [
+    {
+      "target": "macros.pitch_ratio",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": 1.0,
+          "curve": "exp"
+        },
+        {
+          "time_s": 0.55,
+          "value": 3.0,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.95,
+          "value": 1.5,
+          "curve": "linear"
+        }
+      ]
+    },
+    {
+      "target": "nodes.shaper.params.asymmetry",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": 0.0,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.5,
+          "value": 0.65,
+          "curve": "linear"
+        },
+        {
+          "time_s": 0.95,
+          "value": 0.15,
+          "curve": "linear"
+        }
+      ]
+    }
+  ],
+  "nodes": {
+    "osc": {
+      "type": "utility.Oscillator",
+      "config": {
+        "waveform": "Saw",
+        "oversample_factor": 2
+      },
+      "params": {
+        "freq_hz": "macros.base_freq_hz * macros.pitch_ratio",
+        "fm_depth_hz": 0.0,
+        "phase_offset": 0.0,
+        "amplitude_pa": 2.0
+      }
+    },
+    "noise": {
+      "type": "utility.Noise",
+      "config": {
+        "color": "Pink"
+      },
+      "params": {
+        "amplitude_pa": 0.35
+      }
+    },
+    "env_mod": {
+      "type": "utility.Envelope",
+      "config": {
+        "curve_mode": "Exponential"
+      },
+      "params": {
+        "attack_ms": 25.0,
+        "decay_ms": 340.0,
+        "sustain": 0.15,
+        "release_ms": 220.0
+      }
+    },
+    "env_amp": {
+      "type": "utility.Envelope",
+      "config": {
+        "curve_mode": "Exponential"
+      },
+      "params": {
+        "attack_ms": 15.0,
+        "decay_ms": 180.0,
+        "sustain": 0.72,
+        "release_ms": 240.0
+      }
+    },
+    "ctrl_mix": {
+      "type": "utility.ControlMix",
+      "config": {
+        "op": "Sum",
+        "input_count": 2
+      },
+      "params": {
+        "weight_0": "macros.filter_depth_hz",
+        "weight_1": 900.0,
+        "bias": 240.0,
+        "min_out": 120.0,
+        "max_out": 12000.0
+      }
+    },
+    "filter": {
+      "type": "utility.Filter",
+      "config": {
+        "filter_type": "LowPass",
+        "slope_db_oct": 24
+      },
+      "params": {
+        "cutoff_hz": 600.0,
+        "q": 2.2,
+        "gain_db": 0.0
+      }
+    },
+    "shaper": {
+      "type": "utility.Waveshaper",
+      "config": {
+        "shape_mode": "AsymmetricClip",
+        "oversample_factor": 4
+      },
+      "params": {
+        "drive_db": "8.0 * macros.drive_scale",
+        "asymmetry": 0.0,
+        "mix": 0.85
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 112.0,
+        "mic_overload": 0.2,
+        "transient_attack": 0.1,
+        "sub_punch_db": 2.0,
+        "sub_start_hz": 90.0,
+        "sub_end_hz": 45.0,
+        "sub_decay_ms": 80.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "osc.out",
+      "to": "env_amp.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "noise.out",
+      "to": "env_amp.in",
+      "gain_db": -10.0
+    },
+    {
+      "from": "env_mod.out",
+      "to": "ctrl_mix.in_0",
+      "gain_db": 0.0
+    },
+    {
+      "from": "env_amp.out",
+      "to": "ctrl_mix.in_1",
+      "gain_db": 0.0
+    },
+    {
+      "from": "ctrl_mix.out",
+      "to": "filter.params.cutoff_hz",
+      "gain_db": 0.0
+    },
+    {
+      "from": "env_amp.audio_out",
+      "to": "filter.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "filter.out",
+      "to": "shaper.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "shaper.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "filter.out",
+      "to": "master.in",
+      "gain_db": -6.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "filter.out",
+    "wet": "shaper.out"
+  }
+}
