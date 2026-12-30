@@ -1,7 +1,8 @@
 //! Dedicated single-test binary enforcing **zero heap allocations** on EVERY
-//! `physfx-physics` (Phase 1 + Phase 2 + Phase 3A = all 11 nodes) `DspNode::process` and
-//! `set_param_by_id` hot path under heavy overlapping triggers, 256-mode excitation,
-//! full 128-voice bubble pool saturation, substepped oversampling, and live parameter modulation.
+//! `physfx-physics` (Phase 1 + Phase 2 + Phase 3A + Phase 3B = all 12 nodes) `DspNode::process`
+//! and `set_param_by_id` hot path under heavy overlapping triggers, 256-mode excitation,
+//! full 128-voice bubble pool saturation, 8-cylinder 4x oversampled waveguide piston engine with
+//! active modulation & overrun pops, substepped oversampling, and live parameter modulation.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,7 +14,8 @@ use physfx_physics::blasts::{
     FriedlanderBlastParams, FriedlanderMode,
 };
 use physfx_physics::engines::{
-    RotorBladeBank, RotorBladeBankConfig, RotorBladeBankParams, TurbineSpool, TurbineSpoolConfig,
+    PistonEngine1D, PistonEngine1DConfig, PistonEngine1DParams, RotorBladeBank,
+    RotorBladeBankConfig, RotorBladeBankParams, TurbineSpool, TurbineSpoolConfig,
     TurbineSpoolParams,
 };
 use physfx_physics::fluids_wind_electric::{
@@ -276,6 +278,31 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     .unwrap();
     bubbles.prepare(&prep_ctx("bubbles_sat_128")).unwrap();
 
+    // 12. PistonEngine1D (8-cylinder 4x oversampled crossplane V8 with active overrun pops)
+    let mut engine = PistonEngine1D::new(
+        PistonEngine1DConfig {
+            cycle_strokes: 4,
+            cylinders: 8,
+            firing_angles_deg: Vec::new(),
+            displacement_cc: 5_000.0,
+            header_lengths_m: Vec::new(),
+            muffler_volumes_l: vec![6.0, 10.0],
+            oversample_factor: OversampleFactor::X4,
+        },
+        PistonEngine1DParams {
+            rpm: 4_800.0,
+            throttle: 0.85,
+            load: 0.70,
+            exhaust_temp_k: 950.0,
+            muffler_damping: 0.35,
+            intake_mix: 0.40,
+            mech_mix: 0.25,
+            overrun_pops: 1.0,
+        },
+    )
+    .unwrap();
+    engine.prepare(&prep_ctx("piston_v8_x4")).unwrap();
+
     // Pre-allocated audio buffers and dense event arrays (zero alloc inside guard).
     let mut buf_blast = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_exc = [0.0f32; DEFAULT_BLOCK_SIZE];
@@ -288,6 +315,7 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let mut buf_rotor = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_turbine = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_bubbles = [0.0f32; DEFAULT_BLOCK_SIZE];
+    let mut buf_engine = [0.0f32; DEFAULT_BLOCK_SIZE];
 
     let dense_events: [BlockEvent; 12] = core::array::from_fn(|i| BlockEvent {
         sample_offset: (i * 5) % block_frames,
@@ -348,6 +376,15 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let bub_chirp_id = bubbles.param_id("chirp_rate").unwrap();
     let bub_turb_id = bubbles.param_id("flow_turbulence").unwrap();
     let bub_depth_id = bubbles.param_id("submersion_depth_m").unwrap();
+
+    let eng_rpm_id = engine.param_id("rpm").unwrap();
+    let eng_thr_id = engine.param_id("throttle").unwrap();
+    let eng_load_id = engine.param_id("load").unwrap();
+    let eng_temp_id = engine.param_id("exhaust_temp_k").unwrap();
+    let eng_muf_id = engine.param_id("muffler_damping").unwrap();
+    let eng_in_id = engine.param_id("intake_mix").unwrap();
+    let eng_mech_id = engine.param_id("mech_mix").unwrap();
+    let eng_pop_id = engine.param_id("overrun_pops").unwrap();
 
     assert_zero_allocs("FriedlanderBlast (Parametric + TntYield)", || {
         for block in 0..64u64 {
@@ -719,6 +756,50 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
         "expected full 128-voice pool saturation at bubble_rate_hz = 2000.0"
     );
 
+    assert_zero_allocs(
+        "Phase 3B: PistonEngine1D (8-cyl 4x oversampled V8 with modulation & overrun pops)",
+        || {
+            // Run 128 blocks (~170 ms): first 32 blocks on-throttle high-RPM charging fuel film,
+            // next 96 blocks off-throttle deceleration triggering live overrun pops + sweeps!
+            for block in 0..128u64 {
+                let on_throttle = block < 32;
+                let rpm = if on_throttle {
+                    4_200.0 + 40.0 * (block as f64)
+                } else {
+                    5_480.0 - 20.0 * ((block - 32) as f64)
+                };
+                let throttle = if on_throttle { 0.85 } else { 0.02 };
+                let load = if on_throttle { 0.75 } else { 0.05 };
+                let temp = 820.0 + 2.5 * ((block % 40) as f64);
+                let damp = 0.25 + 0.015 * ((block % 30) as f64);
+                let intake = 0.20 + 0.02 * ((block % 25) as f64);
+                let mech = 0.15 + 0.01 * ((block % 20) as f64);
+
+                engine.set_param_by_id(eng_rpm_id, rpm).unwrap();
+                engine.set_param_by_id(eng_thr_id, throttle).unwrap();
+                engine.set_param_by_id(eng_load_id, load).unwrap();
+                engine.set_param_by_id(eng_temp_id, temp).unwrap();
+                engine.set_param_by_id(eng_muf_id, damp).unwrap();
+                engine.set_param_by_id(eng_in_id, intake).unwrap();
+                engine.set_param_by_id(eng_mech_id, mech).unwrap();
+                engine.set_param_by_id(eng_pop_id, 1.0).unwrap();
+
+                let mut out_slices = [AudioSliceMut::Mono(&mut buf_engine)];
+                let mut ctx = ProcessContext {
+                    sample_rate: sr,
+                    block_frames,
+                    sample_cursor: block * (block_frames as u64),
+                    audio_in: &[],
+                    audio_out: &mut out_slices,
+                    control_in: &[],
+                    control_out: &mut [],
+                    events: &[],
+                };
+                engine.process(&mut ctx).unwrap();
+            }
+        },
+    );
+
     // Verify outputs actually produced real finite physical audio during hot-path runs.
     assert!(validate_block_finite(&buf_blast).is_ok());
     assert!(validate_block_finite(&buf_exc).is_ok());
@@ -731,6 +812,7 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     assert!(validate_block_finite(&buf_rotor).is_ok());
     assert!(validate_block_finite(&buf_turbine).is_ok());
     assert!(validate_block_finite(&buf_bubbles).is_ok());
+    assert!(validate_block_finite(&buf_engine).is_ok());
     assert!(buf_modal.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_fireball.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_whoosh.iter().any(|&s| s.abs() > 1.0e-3));
@@ -738,4 +820,5 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     assert!(buf_rotor.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_turbine.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_bubbles.iter().any(|&s| s.abs() > 1.0e-3));
+    assert!(buf_engine.iter().any(|&s| s.abs() > 1.0e-3));
 }

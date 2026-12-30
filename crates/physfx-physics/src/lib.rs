@@ -132,7 +132,7 @@ impl ParamMeta {
     }
 }
 
-static DESCRIPTORS: [&NodeDescriptor; 11] = [
+static DESCRIPTORS: [&NodeDescriptor; 12] = [
     &blasts::FRIEDLANDER_BLAST_DESCRIPTOR,
     &solids::MODAL_BANK_DESCRIPTOR,
     &solids::CONTACT_EXCITER_DESCRIPTOR,
@@ -144,9 +144,10 @@ static DESCRIPTORS: [&NodeDescriptor; 11] = [
     &engines::ROTOR_BLADE_BANK_DESCRIPTOR,
     &engines::TURBINE_SPOOL_DESCRIPTOR,
     &fluids_wind_electric::MINNAERT_BUBBLE_STREAM_DESCRIPTOR,
+    &engines::PISTON_ENGINE_1D_DESCRIPTOR,
 ];
 
-/// Returns static descriptors for all implemented Phase 1 + Phase 2 + Phase 3A physics modules.
+/// Returns static descriptors for all implemented Phase 1 + Phase 2 + Phase 3A + Phase 3B physics modules.
 pub fn descriptors() -> &'static [&'static NodeDescriptor] {
     &DESCRIPTORS
 }
