@@ -11,8 +11,10 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
-use physfx_analysis::{AnalyzeOptions, TelemetryReport};
-use physfx_engine::{EngineError, ExitStatusCode, RenderRequest, ResourceLimits};
+use physfx_analysis::TelemetryReport;
+use physfx_engine::{
+    AnalyzeFileRequest, BatchRequest, EngineError, ExitStatusCode, RenderRequest, ResourceLimits,
+};
 use physfx_graph::GraphError;
 use physfx_io::IoError;
 use serde_json::{Value, json};
@@ -53,6 +55,7 @@ enum Command {
     },
     /// Generate randomized variations or RTPC sweeps in parallel
     Batch {
+        /// Path to `.physfx.json` / `.toml` patch, or `-` to read from stdin
         patch: PathBuf,
         #[arg(short = 'n', long, default_value_t = 4)]
         count: u32,
@@ -60,6 +63,10 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long)]
         seed: Option<u64>,
+        #[arg(long, value_delimiter = ',')]
+        stems: Vec<String>,
+        #[arg(long = "set")]
+        set_macros: Vec<String>,
         #[arg(long)]
         manifest: bool,
     },
@@ -133,7 +140,7 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum PresetCommand {
-    /// List built-in Phase 1 starter patches and canonical physical material tables
+    /// List built-in starter patches and canonical physical material tables
     List,
     /// Emit a starter patch or canonical material table to stdout or a file
     Init {
@@ -183,9 +190,17 @@ fn main() -> ExitCode {
             plot,
         } => cmd_analyze(target, reference, plot, json_mode),
         Command::Preset { action } => cmd_preset(action, json_mode),
-        Command::Batch { .. } => Err(CliError::Engine(EngineError::NotImplemented(
-            "batch variation rendering is scheduled for Phase 2",
-        ))),
+        Command::Batch {
+            patch,
+            count,
+            out_dir,
+            seed,
+            stems,
+            set_macros,
+            manifest,
+        } => cmd_batch(
+            patch, count, out_dir, seed, stems, set_macros, manifest, json_mode,
+        ),
         Command::Loop { .. } => Err(CliError::Engine(EngineError::NotImplemented(
             "seamless loop rendering is scheduled for Phase 3A",
         ))),
@@ -233,12 +248,6 @@ fn cmd_render(
     plot: Option<PathBuf>,
     json_mode: bool,
 ) -> Result<(), CliError> {
-    if plot.is_some() {
-        return Err(CliError::Engine(EngineError::NotImplemented(
-            "render --plot spectrogram export is scheduled for Phase 2",
-        )));
-    }
-
     let macro_overrides = parse_macro_overrides(&set_macros)?;
     let stems = parse_stems(&raw_stems)?;
     let loaded = load_patch(&patch_path)?;
@@ -248,10 +257,14 @@ fn cmd_render(
         stems,
         analyze,
         limits: ResourceLimits::default(),
+        ..RenderRequest::default()
     };
 
     let mut rendered = physfx_engine::render_patch(&loaded.patch, Some(&loaded.raw_bytes), &req)?;
     let written = physfx_engine::write_render_outputs(&loaded.patch, &mut rendered, &output_path)?;
+    if let Some(plot_path) = &plot {
+        physfx_engine::write_render_plot(&rendered, plot_path)?;
+    }
 
     if json_mode {
         if analyze {
@@ -268,7 +281,7 @@ fn cmd_render(
                 .map(|(k, p)| (k.clone(), p.to_string_lossy().into_owned()))
                 .collect();
             let duration_s = (rendered.main.frames() as f64) / rendered.sample_rate.as_f64();
-            let payload = json!({
+            let mut payload = json!({
                 "status": "ok",
                 "output_path": written.main_path.to_string_lossy(),
                 "stems": stem_map,
@@ -279,6 +292,11 @@ fn cmd_render(
                 "seed": rendered.seed,
                 "resolved_macros": rendered.resolved_macros,
             });
+            if let Some(plot_path) = &plot
+                && let Some(obj) = payload.as_object_mut()
+            {
+                obj.insert("plot_path".to_string(), json!(plot_path.to_string_lossy()));
+            }
             write_pretty_json_str(serde_json::to_string_pretty(&payload))?;
         }
     } else {
@@ -301,8 +319,57 @@ fn cmd_render(
                 .join(", ");
             println!("  stems: {stems_summary}");
         }
+        if let Some(plot_path) = &plot {
+            println!("  plot: {}", plot_path.display());
+        }
         if let Some(telemetry) = &rendered.telemetry {
             print_human_telemetry(telemetry);
+        }
+    }
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_batch(
+    patch_path: PathBuf,
+    count: u32,
+    out_dir: PathBuf,
+    seed: Option<u64>,
+    raw_stems: Vec<String>,
+    set_macros: Vec<String>,
+    manifest: bool,
+    json_mode: bool,
+) -> Result<(), CliError> {
+    let macro_overrides = parse_macro_overrides(&set_macros)?;
+    let stems = parse_stems(&raw_stems)?;
+    let loaded = load_patch(&patch_path)?;
+
+    let batch_req = BatchRequest {
+        count,
+        seed_override: seed,
+        macro_overrides,
+        stems,
+        write_manifest: manifest,
+        limits: ResourceLimits::default(),
+    };
+
+    let report =
+        physfx_engine::render_batch(&loaded.patch, Some(&loaded.raw_bytes), &out_dir, &batch_req)?;
+
+    if json_mode {
+        write_pretty_json_str(serde_json::to_string_pretty(&report))?;
+    } else {
+        println!(
+            "Rendered {} variations ({} files) to {} (seed={}, patch_sha256={})",
+            report.count,
+            report.entries.len(),
+            report.out_dir,
+            report.seed,
+            &report.patch_sha256[..12.min(report.patch_sha256.len())],
+        );
+        if let Some(manifest_path) = &report.manifest_path {
+            println!("  manifest: {manifest_path}");
         }
     }
 
@@ -408,40 +475,21 @@ fn cmd_analyze(
     plot: Option<PathBuf>,
     json_mode: bool,
 ) -> Result<(), CliError> {
-    if reference.is_some() {
-        return Err(CliError::Engine(EngineError::NotImplemented(
-            "analyze --reference MR-STFT comparison is scheduled for Phase 2",
-        )));
-    }
-    if plot.is_some() {
-        return Err(CliError::Engine(EngineError::NotImplemented(
-            "analyze --plot spectrogram export is scheduled for Phase 2",
-        )));
-    }
-
-    let decoded = physfx_io::read_audio_file(&target).map_err(EngineError::Io)?;
-    let slices = decoded.as_slices();
-    let opts = AnalyzeOptions {
-        output_path: Some(target.to_string_lossy().into_owned()),
-        render_time_ms: 0.0,
-        pdc_total_latency_samples: 0,
-        trimmed_peak_time_ms: None,
-        physical_arrival_delay_s: None,
-        measure_loop_seam: false,
+    let req = AnalyzeFileRequest {
+        target_path: target.clone(),
+        reference_path: reference,
+        plot_path: plot.clone(),
+        ..AnalyzeFileRequest::default()
     };
-    let report = physfx_analysis::analyze_buffer(&slices, decoded.sample_rate, &opts)
-        .map_err(EngineError::Analysis)?;
+    let report = physfx_engine::analyze_audio_file(&req)?;
 
     if json_mode {
         write_pretty_json_str(serde_json::to_string_pretty(&report))?;
     } else {
-        println!(
-            "Analyzed {} ({:.3} s, {} Hz, {}ch)",
-            target.display(),
-            report.duration_s,
-            decoded.sample_rate.as_u32(),
-            decoded.channels.as_usize(),
-        );
+        println!("Analyzed {} ({:.3} s)", target.display(), report.duration_s,);
+        if let Some(plot_path) = &plot {
+            println!("  plot: {}", plot_path.display());
+        }
         print_human_telemetry(&report);
     }
 
@@ -457,11 +505,11 @@ fn cmd_preset(action: PresetCommand, json_mode: bool) -> Result<(), CliError> {
             } else {
                 println!("Starter patches:");
                 for p in presets::starter_patches() {
-                    println!("  {:<22} [{}] {}", p.name, p.category, p.description);
+                    println!("  {:<28} [{}] {}", p.name, p.category, p.description);
                 }
                 println!("Material tables:");
                 println!(
-                    "  {:<22} Canonical physical material modal tables (steel, aluminum, concrete, glass, wood, brass)",
+                    "  {:<28} Canonical physical material modal tables (steel, aluminum, concrete, glass, wood, brass)",
                     presets::CANONICAL_MATERIALS_PRESET_NAME
                 );
             }
@@ -534,6 +582,21 @@ fn print_human_telemetry(report: &TelemetryReport) {
         report.sanity.clipped_samples,
         report.sanity.dc_offset,
     );
+    if let Some(delay_s) = report.sanity.physical_arrival_delay_s {
+        println!("  arrival:  physical_arrival_delay_s={delay_s:.6}");
+    }
+    if report.reference_diff.enabled {
+        println!(
+            "  ref_diff: onset_offset={:.2} ms, mr_stft={:.4}, log_mel={:.4}, env_l1={:.2} dB",
+            report
+                .reference_diff
+                .onset_alignment_offset_ms
+                .unwrap_or(0.0),
+            report.reference_diff.mr_stft_loss.unwrap_or(0.0),
+            report.reference_diff.log_mel_distance.unwrap_or(0.0),
+            report.reference_diff.envelope_l1_db.unwrap_or(0.0),
+        );
+    }
 }
 
 fn emit_engine_error(err: &EngineError, json_mode: bool) {

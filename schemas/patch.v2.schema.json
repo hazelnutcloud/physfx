@@ -63,6 +63,642 @@
     }
   ],
   "nodes": {
+    "AcousticSpace": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "environment_space",
+      "description": "Dual-mode stereo reverberator: IndoorShoebox (image-source ER + passive 8-ch Hadamard FDN) or OutdoorTerrain (velvet-noise reflectors + air-absorbed horizon tail)",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "PressurePa",
+          "name": "in",
+          "port_type": "AudioStereo"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioStereo"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time spatial reverberation mode, shoebox room dimensions, and outdoor terrain reflector preset for AcousticSpace.",
+          "properties": {
+            "room_dimensions_m": {
+              "default": [
+                8.0,
+                6.0,
+                3.2
+              ],
+              "description": "Shoebox room dimensions [length_m, width_m, height_m] in meters (each 1.0..=200.0).",
+              "items": {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "space_mode": {
+              "default": "IndoorShoebox",
+              "description": "IndoorShoebox synthesizes 1st/2nd-order image-source early reflections + 8-ch Hadamard FDN; OutdoorTerrain synthesizes velvet-noise terrain reflectors + air-absorbed horizon FDN.",
+              "enum": [
+                "IndoorShoebox",
+                "OutdoorTerrain"
+              ],
+              "type": "string"
+            },
+            "terrain_preset": {
+              "default": "open_valley",
+              "description": "Outdoor terrain reflector distribution profile used in OutdoorTerrain mode.",
+              "enum": [
+                "open_valley",
+                "forest",
+                "urban_canyon",
+                "mountain"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "early_mix": {
+              "default": 0.4,
+              "description": "Balance between early reflections (1.0) and late diffuse tail (0.0) in the wet signal",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "rt60_s": {
+              "default": 1.2,
+              "description": "Reverberation decay time (60 dB decay) in seconds",
+              "maximum": 20.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "s"
+            },
+            "wall_absorption": {
+              "default": 0.25,
+              "description": "Surface absorption coefficient controlling early reflection attenuation and high-frequency tail damping",
+              "maximum": 0.99,
+              "minimum": 0.01,
+              "oneOf": [
+                {
+                  "maximum": 0.99,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "wet_mix": {
+              "default": 1.0,
+              "description": "Dry/wet blend (0.0 = dry bypass, 1.0 = 100% spatial wet output)",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "AcousticSpace"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Dual-mode stereo reverberator: IndoorShoebox (image-source ER + passive 8-ch Hadamard FDN) or OutdoorTerrain (velvet-noise reflectors + air-absorbed horizon tail)",
+      "title": "AcousticSpace",
+      "type": "object"
+    },
+    "AeolianWhoosh": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "fluids_wind_electrical",
+      "description": "Strouhal vortex-shedding aeroacoustic tone, optional Helmholtz cavity whistle, and dipole velocity-scaled flow turbulence in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time cavity resonator mode and Strouhal number configuration for AeolianWhoosh.",
+          "properties": {
+            "cavity_mode": {
+              "default": "None",
+              "description": "None for pure vortex shedding and dipole turbulence; Helmholtz adds a high-Q cavity whistle resonator at cavity_freq_hz.",
+              "enum": [
+                "None",
+                "Helmholtz"
+              ],
+              "type": "string"
+            },
+            "strouhal_number": {
+              "default": 0.2,
+              "description": "Dimensionless Strouhal vortex-shedding number governing f_s = St * v / d (0.05..=0.50).",
+              "maximum": 0.5,
+              "minimum": 0.05,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "airspeed_mps": {
+              "default": 15.0,
+              "description": "Relative airflow speed v governing Strouhal frequency f_s = St * v / d and dipole pressure scaling.",
+              "maximum": 300.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 300.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m/s"
+            },
+            "cavity_freq_hz": {
+              "default": 650.0,
+              "description": "Helmholtz cavity resonance frequency when cavity_mode is Helmholtz.",
+              "maximum": 15000.0,
+              "minimum": 20.0,
+              "oneOf": [
+                {
+                  "maximum": 15000.0,
+                  "minimum": 20.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Hz"
+            },
+            "object_diameter_m": {
+              "default": 0.04,
+              "description": "Characteristic object diameter/width d (halving d doubles vortex-shedding frequency).",
+              "maximum": 5.0,
+              "minimum": 0.001,
+              "oneOf": [
+                {
+                  "maximum": 5.0,
+                  "minimum": 0.001,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "pressure_scale_pa": {
+              "default": 2.0,
+              "description": "Calibrated acoustic pressure scale in Pascals at reference airspeed (15 m/s).",
+              "maximum": 10000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 10000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Pa"
+            },
+            "turbulence": {
+              "default": 0.35,
+              "description": "Broadband flow turbulence intensity and eddy shedding jitter.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "AeolianWhoosh"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Strouhal vortex-shedding aeroacoustic tone, optional Helmholtz cavity whistle, and dipole velocity-scaled flow turbulence in calibrated Pascals.",
+      "title": "AeolianWhoosh",
+      "type": "object"
+    },
+    "AtmosphericPropagation": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "environment_space",
+      "description": "Temperature-dependent speed of sound, 1/r spreading, ISO 9613-1 air absorption, fractional-delay Doppler, and Miki porous ground reflection",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "PressurePa",
+          "name": "in",
+          "port_type": "AudioMono"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time time-of-flight delay mode and delay buffer distance capacity for AtmosphericPropagation.",
+          "properties": {
+            "apply_propagation_delay": {
+              "default": false,
+              "description": "When false, subtracts initial static time-of-flight delay so game assets start at t = 0 while preserving differential ground bounce and relative Doppler; when true, applies full physical r1 / c(T) delay.",
+              "type": "boolean"
+            },
+            "max_distance_m": {
+              "default": 1000.0,
+              "description": "Maximum propagation distance in meters used to pre-allocate the fractional delay buffer (1.0..=20000.0).",
+              "maximum": 20000.0,
+              "minimum": 1.0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "distance_m": {
+              "default": 10.0,
+              "description": "Horizontal source-to-listener distance in meters",
+              "maximum": 20000.0,
+              "minimum": 0.1,
+              "oneOf": [
+                {
+                  "maximum": 20000.0,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "ground_flow_resistivity": {
+              "default": 200.0,
+              "description": "Effective flow resistivity of porous ground (Miki 1990 model; ~200 = grass, ~50000 = asphalt)",
+              "maximum": 100000.0,
+              "minimum": 1.0,
+              "oneOf": [
+                {
+                  "maximum": 100000.0,
+                  "minimum": 1.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "kPa*s/m^2"
+            },
+            "humidity_pct": {
+              "default": 50.0,
+              "description": "Relative air humidity in percent",
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 100.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "%"
+            },
+            "listener_height_m": {
+              "default": 1.6,
+              "description": "Height of the listener/microphone above ground in meters",
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "pressure_kpa": {
+              "default": 101.325,
+              "description": "Ambient barometric pressure in kilopascals",
+              "maximum": 120.0,
+              "minimum": 50.0,
+              "oneOf": [
+                {
+                  "maximum": 120.0,
+                  "minimum": 50.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "kPa"
+            },
+            "source_height_m": {
+              "default": 1.5,
+              "description": "Height of the acoustic source above ground in meters",
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "temp_c": {
+              "default": 20.0,
+              "description": "Ambient air temperature in degrees Celsius",
+              "maximum": 60.0,
+              "minimum": -60.0,
+              "oneOf": [
+                {
+                  "maximum": 60.0,
+                  "minimum": -60.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "degC"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "AtmosphericPropagation"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Temperature-dependent speed of sound, 1/r spreading, ISO 9613-1 air absorption, fractional-delay Doppler, and Miki porous ground reflection",
+      "title": "AtmosphericPropagation",
+      "type": "object"
+    },
+    "BallisticNWave": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "blasts_ballistics",
+      "description": "Supersonic Mach-cone N-wave ballistic shock synthesizer with Whitham r^(1/4) duration and r^(-3/4) overpressure scaling in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "Event",
+          "name": "trigger",
+          "port_type": "EventTrigger"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time projectile geometry configuration for BallisticNWave.",
+          "properties": {
+            "caliber_mm": {
+              "default": 5.56,
+              "description": "Projectile diameter (caliber) in millimeters (1.0..=500.0).",
+              "maximum": 500.0,
+              "minimum": 1.0,
+              "type": "number"
+            },
+            "projectile_length_mm": {
+              "default": 23.0,
+              "description": "Projectile length in millimeters (2.0..=3000.0).",
+              "maximum": 3000.0,
+              "minimum": 2.0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "ambient_temp_c": {
+              "default": 20.0,
+              "description": "Ambient air temperature determining speed of sound c(T).",
+              "maximum": 60.0,
+              "minimum": -60.0,
+              "oneOf": [
+                {
+                  "maximum": 60.0,
+                  "minimum": -60.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "degC"
+            },
+            "downrange_distance_m": {
+              "default": 25.0,
+              "description": "Downrange observer coordinate x along the trajectory from muzzle launch.",
+              "maximum": 2000.0,
+              "minimum": 0.1,
+              "oneOf": [
+                {
+                  "maximum": 2000.0,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "mach_number": {
+              "default": 2.5,
+              "description": "Supersonic projectile Mach number (must be > 1.0 for Mach-cone shock).",
+              "maximum": 10.0,
+              "minimum": 1.01,
+              "oneOf": [
+                {
+                  "maximum": 10.0,
+                  "minimum": 1.01,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Mach"
+            },
+            "miss_distance_m": {
+              "default": 4.0,
+              "description": "Perpendicular miss distance r governing Whitham T ~ r^(1/4) and dP ~ r^(-3/4) scaling.",
+              "maximum": 500.0,
+              "minimum": 0.1,
+              "oneOf": [
+                {
+                  "maximum": 500.0,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "BallisticNWave"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Supersonic Mach-cone N-wave ballistic shock synthesizer with Whitham r^(1/4) duration and r^(-3/4) overpressure scaling in calibrated Pascals.",
+      "title": "BallisticNWave",
+      "type": "object"
+    },
     "ContactExciter": {
       "$defs": {
         "ExprString": {
@@ -211,6 +847,554 @@
       ],
       "summary": "Hertzian impact pulse and Perry Cook PhISM stochastic Poisson micro-impact exciter in calibrated Pascals.",
       "title": "ContactExciter",
+      "type": "object"
+    },
+    "CoupledFrictionModal": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "solids_contacts",
+      "description": "Oversampled two-way coupled LuGre/Stribeck nonlinear stick-slip friction and passive f64 modal bank in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time material, coupled modal resonator count, and oversampling configuration for CoupledFrictionModal.",
+          "properties": {
+            "material": {
+              "default": "steel",
+              "description": "Canonical physical material preset governing coupled modal ratios and Rayleigh damping.",
+              "enum": [
+                "steel",
+                "aluminum",
+                "concrete",
+                "glass",
+                "wood",
+                "brass"
+              ],
+              "type": "string"
+            },
+            "mode_count": {
+              "default": 16,
+              "description": "Number of coupled internal trapezoidal modal resonators (1..=64).",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "oversample_factor": {
+              "default": 4,
+              "description": "Substep oversampling factor for two-way LuGre/Stribeck modal coupling (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted).",
+              "enum": [
+                1,
+                2,
+                4,
+                8
+              ],
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "damping_scale": {
+              "default": 1.0,
+              "description": "Multiplier on frequency-dependent Rayleigh modal damping rates.",
+              "maximum": 50.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 50.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "mu_kinetic": {
+              "default": 0.35,
+              "description": "Dynamic kinetic sliding friction coefficient mu_k.",
+              "maximum": 3.0,
+              "minimum": 0.01,
+              "oneOf": [
+                {
+                  "maximum": 3.0,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "mu_static": {
+              "default": 0.65,
+              "description": "Static Coulomb friction coefficient mu_s (mu_static > mu_kinetic enables stick-slip).",
+              "maximum": 3.0,
+              "minimum": 0.01,
+              "oneOf": [
+                {
+                  "maximum": 3.0,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "normal_force_n": {
+              "default": 40.0,
+              "description": "Normal contact load force scaling LuGre friction torque and coupling stiffness.",
+              "maximum": 10000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 10000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "N"
+            },
+            "size_scale": {
+              "default": 1.0,
+              "description": "Object size multiplier scaling modal frequencies inversely (f_k ~ 1 / size_scale).",
+              "maximum": 20.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "slide_velocity_mps": {
+              "default": 0.35,
+              "description": "Macroscopic sliding velocity driving two-way stick-slip contact excitation.",
+              "maximum": 50.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 50.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m/s"
+            },
+            "stribeck_vel_mps": {
+              "default": 0.15,
+              "description": "Stribeck characteristic velocity controlling transition from static to kinetic friction.",
+              "maximum": 10.0,
+              "minimum": 0.001,
+              "oneOf": [
+                {
+                  "maximum": 10.0,
+                  "minimum": 0.001,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m/s"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "CoupledFrictionModal"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Oversampled two-way coupled LuGre/Stribeck nonlinear stick-slip friction and passive f64 modal bank in calibrated Pascals.",
+      "title": "CoupledFrictionModal",
+      "type": "object"
+    },
+    "ElectricArc": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "fluids_wind_electrical",
+      "description": "Oversampled spark-gap plasma breakdown impulse train, band-limited air-snap pops, ionized hiss, and nonlinear transformer hum in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "Event",
+          "name": "trigger",
+          "port_type": "EventTrigger"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time spark discharge topology and oversampling configuration for ElectricArc.",
+          "properties": {
+            "arc_mode": {
+              "default": "HighVoltagePulse",
+              "description": "AcMains for continuous full-wave AC arc + mains hum; HighVoltagePulse for spark-gap/Tesla coil pulse train; SingleBolt for event-triggered lightning/ESD.",
+              "enum": [
+                "AcMains",
+                "HighVoltagePulse",
+                "SingleBolt"
+              ],
+              "type": "string"
+            },
+            "oversample_factor": {
+              "default": 4,
+              "description": "Substep oversampling factor for plasma air-snap steepening and nonlinear magnetic core hum (1, 2, 4, or 8; string aliases \"X1\"..\"X8\" are also accepted).",
+              "enum": [
+                1,
+                2,
+                4,
+                8
+              ],
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "gap_mm": {
+              "default": 15.0,
+              "description": "Spark air-gap length controlling cylindrical shock snap duration and plasma channel decay.",
+              "maximum": 5000.0,
+              "minimum": 0.1,
+              "oneOf": [
+                {
+                  "maximum": 5000.0,
+                  "minimum": 0.1,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "mm"
+            },
+            "hum_mix": {
+              "default": 0.25,
+              "description": "Mix level of nonlinear magnetically saturated mains/transformer hum.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "pressure_scale_pa": {
+              "default": 50.0,
+              "description": "Calibrated acoustic pressure output scale in Pascals.",
+              "maximum": 100000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 100000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Pa"
+            },
+            "pulse_rate_hz": {
+              "default": 120.0,
+              "description": "Plasma breakdown repetition rate (120 Hz = 60 Hz full-wave AC mains arc).",
+              "maximum": 2000.0,
+              "minimum": 0.5,
+              "oneOf": [
+                {
+                  "maximum": 2000.0,
+                  "minimum": 0.5,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Hz"
+            },
+            "stability": {
+              "default": 0.7,
+              "description": "Arc stability (1.0 = steady periodic buzz; 0.0 = erratic sputtering breakdowns and re-strikes).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "voltage_kv": {
+              "default": 30.0,
+              "description": "Discharge voltage scaling plasma snap energy, steepening drive, and ionized hiss brightness.",
+              "maximum": 5000.0,
+              "minimum": 0.5,
+              "oneOf": [
+                {
+                  "maximum": 5000.0,
+                  "minimum": 0.5,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "kV"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "ElectricArc"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Oversampled spark-gap plasma breakdown impulse train, band-limited air-snap pops, ionized hiss, and nonlinear transformer hum in calibrated Pascals.",
+      "title": "ElectricArc",
+      "type": "object"
+    },
+    "FireballTurbulence": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "blasts_ballistics",
+      "description": "Multi-band thermal convection rumble and Ffowcs Williams positively-skewed acoustic crackle shocklet synthesizer in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "Event",
+          "name": "trigger",
+          "port_type": "EventTrigger"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time convective filter bank configuration for FireballTurbulence.",
+          "properties": {
+            "band_count": {
+              "default": 4,
+              "description": "Number of parallel ZDF SVF convective turbulence filter bands (2..=8).",
+              "maximum": 8,
+              "minimum": 2,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "crackle_density": {
+              "default": 180.0,
+              "description": "Peak Poisson arrival rate of Ffowcs Williams micro-N-wave crackle shocklets.",
+              "maximum": 5000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 5000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Hz"
+            },
+            "crackle_skewness": {
+              "default": 0.75,
+              "description": "Asymmetry and positive compression-shock bias controlling pressure derivative skewness.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "dimensionless"
+            },
+            "expansion_rate": {
+              "default": 1.0,
+              "description": "Fireball expansion and turbulent eddy turnover rate.",
+              "maximum": 20.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 20.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "1/s"
+            },
+            "gas_temp_k": {
+              "default": 1800.0,
+              "description": "Hot-gas fireball temperature scaling convective sound speed and spectral brightness.",
+              "maximum": 6000.0,
+              "minimum": 300.0,
+              "oneOf": [
+                {
+                  "maximum": 6000.0,
+                  "minimum": 300.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "K"
+            },
+            "pressure_scale_pa": {
+              "default": 800.0,
+              "description": "Calibrated peak acoustic pressure scale in Pascals.",
+              "maximum": 100000.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 100000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "Pa"
+            },
+            "rumble_decay_s": {
+              "default": 1.2,
+              "description": "Exponential decay time constant of sub-bass thermal rumble and fireball energy.",
+              "maximum": 30.0,
+              "minimum": 0.05,
+              "oneOf": [
+                {
+                  "maximum": 30.0,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "s"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "FireballTurbulence"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Multi-band thermal convection rumble and Ffowcs Williams positively-skewed acoustic crackle shocklet synthesizer in calibrated Pascals.",
+      "title": "FireballTurbulence",
       "type": "object"
     },
     "FriedlanderBlast": {
@@ -846,6 +2030,98 @@
       ],
       "summary": "Up to 256 strictly passive 4-wide f64 damped modal resonators with material presets, Rayleigh damping, and strike-position spatial weighting.",
       "title": "ModalBank",
+      "type": "object"
+    },
+    "SpatialPanner": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "environment_space",
+      "description": "Equal-power mono-to-stereo azimuth panner with Woodworth spherical-head ITD micro-delay, contralateral high-shelf ILD shadow, and Mid/Side width",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "PressurePa",
+          "name": "in",
+          "port_type": "AudioMono"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioStereo"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time binaural ITD micro-delay configuration for SpatialPanner.",
+          "properties": {
+            "enable_itd": {
+              "default": true,
+              "description": "Enables Woodworth spherical-head interaural time difference (ITD) micro-delay on the contralateral ear (<= 0.7 ms).",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "azimuth_deg": {
+              "default": 0.0,
+              "description": "Horizontal azimuth angle in degrees (-90 = left, 0 = center, +90 = right)",
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "oneOf": [
+                {
+                  "maximum": 180.0,
+                  "minimum": -180.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "deg"
+            },
+            "width": {
+              "default": 1.0,
+              "description": "Mid/Side stereo width scaling (0.0 = mono, 1.0 = natural, 2.0 = widened)",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "SpatialPanner"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "Equal-power mono-to-stereo azimuth panner with Woodworth spherical-head ITD micro-delay, contralateral high-shelf ILD shadow, and Mid/Side width",
+      "title": "SpatialPanner",
       "type": "object"
     },
     "utility.ControlMix": {

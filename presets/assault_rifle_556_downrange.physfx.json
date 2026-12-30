@@ -1,0 +1,269 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "assault_rifle_556_downrange",
+    "category": "weapon.gunshot",
+    "description": "Supersonic 5.56mm rifle shot with Mach-cone crack arrival lead, distance-attenuated bolt action, and outdoor terrain tail"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 1.8,
+    "seed": 42019,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 15.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "listener_distance_m": {
+      "default": 25.0,
+      "min": 1.0,
+      "max": 500.0,
+      "unit": "m",
+      "description": "Downrange distance from muzzle to listener driving AtmosphericPropagation and BallisticNWave arrival geometry"
+    },
+    "miss_distance_m": {
+      "default": 4.0,
+      "min": 0.5,
+      "max": 100.0,
+      "unit": "m",
+      "description": "Lateral closest-approach distance from projectile trajectory to listener"
+    },
+    "barrel_length_m": {
+      "default": 0.4,
+      "min": 0.15,
+      "max": 0.75,
+      "unit": "m",
+      "description": "Rifle barrel length scaling Friedlander positive phase duration"
+    },
+    "cinematic_punch": {
+      "default": 0.65,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Game-feel pitch-swept sub-harmonic punch blend"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.muzzle_blast.params.positive_phase_ms",
+        "distribution": "log_normal",
+        "range_pct": 0.08
+      },
+      {
+        "target": "nodes.bolt_body.params.size_scale",
+        "distribution": "uniform",
+        "range_pct": 0.03
+      },
+      {
+        "target": "events.bolt_return.time_s",
+        "distribution": "normal_clamped",
+        "range_abs": 0.005
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "firing_pin",
+      "time_s": 0.0,
+      "target": "bolt_exciter",
+      "velocity": 0.7
+    },
+    {
+      "id": "ignition",
+      "time_s": 0.002,
+      "target": "muzzle_blast",
+      "velocity": 1.0
+    },
+    {
+      "id": "bullet_launch",
+      "time_s": 0.002,
+      "target": "nwave",
+      "velocity": 1.0
+    },
+    {
+      "id": "bolt_return",
+      "time_s": 0.068,
+      "target": "bolt_exciter",
+      "velocity": 0.9
+    }
+  ],
+  "nodes": {
+    "muzzle_blast": {
+      "type": "FriedlanderBlast",
+      "config": {
+        "mode": "Parametric"
+      },
+      "params": {
+        "peak_pressure_kpa": 45.0,
+        "positive_phase_ms": "0.85 + 0.6 * macros.barrel_length_m",
+        "decay_alpha": 1.8,
+        "rise_time_us": 45.0,
+        "azimuth_deg": 15.0
+      }
+    },
+    "blast_air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": true,
+        "max_distance_m": 600.0
+      },
+      "params": {
+        "distance_m": "macros.listener_distance_m",
+        "source_height_m": 1.5,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 200.0,
+        "temp_c": 20.0,
+        "humidity_pct": 50.0
+      }
+    },
+    "nwave": {
+      "type": "BallisticNWave",
+      "config": {
+        "caliber_mm": 5.56,
+        "projectile_length_mm": 23.0
+      },
+      "params": {
+        "mach_number": 2.7,
+        "miss_distance_m": "macros.miss_distance_m",
+        "downrange_distance_m": "macros.listener_distance_m",
+        "ambient_temp_c": 20.0
+      }
+    },
+    "bolt_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "contact_hardness": 0.92,
+        "impact_velocity_mps": 4.2
+      }
+    },
+    "bolt_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 32
+      },
+      "params": {
+        "size_scale": 0.22,
+        "damping_scale": 1.4,
+        "strike_position": 0.35
+      }
+    },
+    "bolt_air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": true,
+        "max_distance_m": 600.0
+      },
+      "params": {
+        "distance_m": "macros.listener_distance_m",
+        "source_height_m": 1.5,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 200.0
+      }
+    },
+    "dry_pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": 0.0,
+        "width": 1.0
+      }
+    },
+    "outdoor_tail": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "OutdoorTerrain",
+        "terrain_preset": "open_valley"
+      },
+      "params": {
+        "rt60_s": 1.15,
+        "early_mix": 0.4,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 138.0,
+        "mic_overload": 0.45,
+        "transient_attack": 0.35,
+        "sub_punch_db": "6.0 * macros.cinematic_punch",
+        "sub_start_hz": 92.0,
+        "sub_end_hz": 42.0,
+        "sub_decay_ms": 75.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "bolt_exciter.out",
+      "to": "bolt_body.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "bolt_body.out",
+      "to": "bolt_air.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "muzzle_blast.out",
+      "to": "blast_air.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "blast_air.out",
+      "to": "dry_pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "nwave.out",
+      "to": "dry_pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "bolt_air.out",
+      "to": "dry_pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "blast_air.out",
+      "to": "outdoor_tail.in",
+      "gain_db": -6.0
+    },
+    {
+      "from": "dry_pan.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "outdoor_tail.out",
+      "to": "master.in",
+      "gain_db": -8.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "dry_pan.out",
+    "mech": "bolt_body.out",
+    "tail": "outdoor_tail.out"
+  }
+}

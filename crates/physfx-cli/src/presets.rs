@@ -1,4 +1,4 @@
-//! Built-in Phase 1 starter patches and canonical physical material modal tables embedded at
+//! Built-in starter patches and canonical physical material modal tables embedded at
 //! compile time so `physfx preset list` and `physfx preset init` work from any working directory.
 
 use physfx_engine::EngineError;
@@ -6,10 +6,17 @@ use physfx_graph::{GraphError, suggest_nearest};
 use physfx_io::IoError;
 use serde_json::{Value, json};
 
+const ASSAULT_RIFLE_556_DOWNRANGE_JSON: &str =
+    include_str!("../../../presets/assault_rifle_556_downrange.physfx.json");
+const BRAKE_SQUEAL_JSON: &str = include_str!("../../../presets/brake_squeal.physfx.json");
+const EXPLOSION_ARTILLERY_JSON: &str =
+    include_str!("../../../presets/explosion_artillery.physfx.json");
 const FRIEDLANDER_BLAST_JSON: &str = include_str!("../../../presets/friedlander_blast.physfx.json");
-const STEEL_IMPACT_JSON: &str = include_str!("../../../presets/steel_impact.physfx.json");
+const LIGHTNING_STRIKE_JSON: &str = include_str!("../../../presets/lightning_strike.physfx.json");
 const PHASE1_GUNSHOT_CORE_JSON: &str =
     include_str!("../../../presets/phase1_gunshot_core.physfx.json");
+const STEEL_IMPACT_JSON: &str = include_str!("../../../presets/steel_impact.physfx.json");
+const SWORD_WHOOSH_JSON: &str = include_str!("../../../presets/sword_whoosh.physfx.json");
 const UTILITY_SYNTH_SWEEP_JSON: &str =
     include_str!("../../../presets/utility_synth_sweep.physfx.json");
 
@@ -25,11 +32,39 @@ pub struct StarterPatchMeta {
 
 const STARTER_PATCHES: &[StarterPatchMeta] = &[
     StarterPatchMeta {
+        name: "assault_rifle_556_downrange",
+        category: "weapon.gunshot",
+        description: "Canonical Section 5.1 supersonic 5.56mm rifle shot with Mach-cone BallisticNWave crack, AtmosphericPropagation, steel bolt mechanics, OutdoorTerrain tail, jitter, and 4 stems",
+        file: "presets/assault_rifle_556_downrange.physfx.json",
+        contents: ASSAULT_RIFLE_556_DOWNRANGE_JSON,
+    },
+    StarterPatchMeta {
+        name: "brake_squeal",
+        category: "contact.friction",
+        description: "Two-way coupled steel disc brake stick-slip squeal (CoupledFrictionModal) with slide_velocity_mps deceleration automation, IndoorShoebox space, and GameFeelMaster",
+        file: "presets/brake_squeal.physfx.json",
+        contents: BRAKE_SQUEAL_JSON,
+    },
+    StarterPatchMeta {
+        name: "explosion_artillery",
+        category: "weapon.explosion",
+        description: "Artillery detonation combining TNT-yield FriedlanderBlast shockwave, Ffowcs Williams FireballTurbulence crackle, AtmosphericPropagation, OutdoorTerrain tail, and GameFeelMaster",
+        file: "presets/explosion_artillery.physfx.json",
+        contents: EXPLOSION_ARTILLERY_JSON,
+    },
+    StarterPatchMeta {
         name: "friedlander_blast",
         category: "weapon.explosion",
         description: "Modified Friedlander TNT-yield blast overpressure wave with GameFeelMaster and offline loudness normalization",
         file: "presets/friedlander_blast.physfx.json",
         contents: FRIEDLANDER_BLAST_JSON,
+    },
+    StarterPatchMeta {
+        name: "lightning_strike",
+        category: "weather.electric",
+        description: "Cloud-to-ground lightning strike combining SingleBolt ElectricArc plasma snap, FriedlanderBlast thunder, AtmosphericPropagation, OutdoorTerrain tail, and GameFeelMaster",
+        file: "presets/lightning_strike.physfx.json",
+        contents: LIGHTNING_STRIKE_JSON,
     },
     StarterPatchMeta {
         name: "phase1_gunshot_core",
@@ -44,6 +79,13 @@ const STARTER_PATCHES: &[StarterPatchMeta] = &[
         description: "Hertzian ContactExciter striking a 48-mode steel ModalBank through GameFeelMaster with main and dry outputs",
         file: "presets/steel_impact.physfx.json",
         contents: STEEL_IMPACT_JSON,
+    },
+    StarterPatchMeta {
+        name: "sword_whoosh",
+        category: "weapon.melee",
+        description: "Melee blade swing combining Strouhal vortex-shedding AeolianWhoosh (animated airspeed_mps), SpatialPanner azimuth sweep, and GameFeelMaster",
+        file: "presets/sword_whoosh.physfx.json",
+        contents: SWORD_WHOOSH_JSON,
     },
     StarterPatchMeta {
         name: "utility_synth_sweep",

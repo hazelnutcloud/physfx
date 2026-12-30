@@ -1,0 +1,159 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "sword_whoosh",
+    "category": "weapon.melee",
+    "description": "Melee blade swing combining Strouhal vortex-shedding AeolianWhoosh with animated airspeed_mps trajectory, SpatialPanner azimuth_deg stereo sweep, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 0.9,
+    "seed": 70707,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 15.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -16.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "blade_width_m": {
+      "default": 0.032,
+      "min": 0.005,
+      "max": 0.15,
+      "unit": "m",
+      "description": "Effective blade thickness/chord governing Strouhal shedding pitch f_s = St * v / d"
+    },
+    "turbulence": {
+      "default": 0.45,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Broadband dipole flow turbulence intensity"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.whoosh.params.object_diameter_m",
+        "distribution": "log_normal",
+        "range_pct": 0.08
+      },
+      {
+        "target": "nodes.whoosh.params.turbulence",
+        "distribution": "uniform",
+        "range_abs": 0.08
+      }
+    ]
+  },
+  "automation": [
+    {
+      "target": "nodes.whoosh.params.airspeed_mps",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": 1.0,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.28,
+          "value": 42.0,
+          "curve": "exp"
+        },
+        {
+          "time_s": 0.72,
+          "value": 2.0,
+          "curve": "linear"
+        },
+        {
+          "time_s": 0.88,
+          "value": 0.0,
+          "curve": "linear"
+        }
+      ]
+    },
+    {
+      "target": "nodes.pan.params.azimuth_deg",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": -65.0,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.28,
+          "value": 0.0,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.75,
+          "value": 70.0,
+          "curve": "linear"
+        }
+      ]
+    }
+  ],
+  "nodes": {
+    "whoosh": {
+      "type": "AeolianWhoosh",
+      "config": {
+        "cavity_mode": "None",
+        "strouhal_number": 0.2
+      },
+      "params": {
+        "airspeed_mps": 1.0,
+        "object_diameter_m": "macros.blade_width_m",
+        "turbulence": "macros.turbulence",
+        "pressure_scale_pa": 6.0
+      }
+    },
+    "pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": -65.0,
+        "width": 1.2
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 122.0,
+        "mic_overload": 0.15,
+        "transient_attack": 0.2,
+        "sub_punch_db": 2.5,
+        "sub_start_hz": 120.0,
+        "sub_end_hz": 55.0,
+        "sub_decay_ms": 90.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "whoosh.out",
+      "to": "pan.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "pan.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "pan.out"
+  }
+}

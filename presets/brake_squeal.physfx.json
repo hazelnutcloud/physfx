@@ -1,0 +1,154 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "brake_squeal",
+    "category": "contact.friction",
+    "description": "Two-way coupled steel disc brake stick-slip squeal with slide_velocity_mps deceleration automation, IndoorShoebox space, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 1.6,
+    "seed": 31415,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 20.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -16.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "brake_pressure_n": {
+      "default": 120.0,
+      "min": 10.0,
+      "max": 2000.0,
+      "unit": "N",
+      "description": "Caliper normal contact load force exciting LuGre/Stribeck stick-slip squeal"
+    },
+    "rotor_size": {
+      "default": 0.38,
+      "min": 0.15,
+      "max": 1.5,
+      "description": "Brake disc modal size scale inversely governing squeal frequencies"
+    },
+    "squeal_damping": {
+      "default": 0.7,
+      "min": 0.15,
+      "max": 4.0,
+      "description": "Global multiplier on Rayleigh modal damping rates"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.brake.params.size_scale",
+        "distribution": "log_normal",
+        "range_pct": 0.05
+      },
+      {
+        "target": "nodes.brake.params.mu_static",
+        "distribution": "uniform",
+        "range_abs": 0.05
+      }
+    ]
+  },
+  "automation": [
+    {
+      "target": "nodes.brake.params.slide_velocity_mps",
+      "points": [
+        {
+          "time_s": 0.0,
+          "value": 2.2,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 0.45,
+          "value": 0.55,
+          "curve": "smoothstep"
+        },
+        {
+          "time_s": 1.05,
+          "value": 0.22,
+          "curve": "linear"
+        },
+        {
+          "time_s": 1.4,
+          "value": 0.0,
+          "curve": "linear"
+        }
+      ]
+    }
+  ],
+  "nodes": {
+    "brake": {
+      "type": "CoupledFrictionModal",
+      "config": {
+        "material": "steel",
+        "mode_count": 24,
+        "oversample_factor": 4
+      },
+      "params": {
+        "slide_velocity_mps": 2.2,
+        "normal_force_n": "macros.brake_pressure_n",
+        "mu_static": 0.72,
+        "mu_kinetic": 0.32,
+        "stribeck_vel_mps": 0.25,
+        "size_scale": "macros.rotor_size",
+        "damping_scale": "macros.squeal_damping"
+      }
+    },
+    "garage_space": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "IndoorShoebox",
+        "room_dimensions_m": [
+          14.0,
+          9.5,
+          4.2
+        ]
+      },
+      "params": {
+        "wall_absorption": 0.18,
+        "rt60_s": 0.95,
+        "early_mix": 0.45,
+        "wet_mix": 0.55
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 128.0,
+        "mic_overload": 0.2,
+        "transient_attack": 0.1,
+        "sub_punch_db": 0.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "brake.out",
+      "to": "garage_space.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "garage_space.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "brake.out",
+    "wet": "garage_space.out"
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "lightning_strike",
+    "category": "weather.electric",
+    "description": "Close cloud-to-ground lightning strike combining SingleBolt ElectricArc plasma snap, FriedlanderBlast thunder shockwave, AtmosphericPropagation, OutdoorTerrain tail, and GameFeelMaster"
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.5,
+    "seed": 91919,
+    "post_process": {
+      "trim_leading_silence": false,
+      "auto_trim_tail_db": -72.0,
+      "tail_fade_out_ms": 25.0,
+      "normalize": {
+        "mode": "momentary_max_lufs",
+        "target_lufs": -14.0,
+        "true_peak_ceiling_dbtp": -1.0
+      }
+    }
+  },
+  "macros": {
+    "strike_distance_m": {
+      "default": 65.0,
+      "min": 5.0,
+      "max": 1500.0,
+      "unit": "m",
+      "description": "Distance from lightning discharge channel to listener"
+    },
+    "bolt_voltage_kv": {
+      "default": 1200.0,
+      "min": 100.0,
+      "max": 5000.0,
+      "unit": "kV",
+      "description": "Discharge channel voltage scaling plasma snap energy and hiss brightness"
+    },
+    "thunder_intensity": {
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Thunder shockwave overpressure and low-end rumble blend"
+    }
+  },
+  "variations": {
+    "jitter": [
+      {
+        "target": "nodes.arc.params.gap_mm",
+        "distribution": "log_normal",
+        "range_pct": 0.12
+      },
+      {
+        "target": "nodes.thunder.params.positive_phase_ms",
+        "distribution": "log_normal",
+        "range_pct": 0.15
+      },
+      {
+        "target": "events.thunder_crack.time_s",
+        "distribution": "uniform",
+        "range_abs": 0.008
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "bolt_discharge",
+      "time_s": 0.005,
+      "target": "arc",
+      "velocity": 1.0
+    },
+    {
+      "id": "bolt_restrike",
+      "time_s": 0.065,
+      "target": "arc",
+      "velocity": 0.72
+    },
+    {
+      "id": "thunder_crack",
+      "time_s": 0.015,
+      "target": "thunder",
+      "velocity": 1.0
+    }
+  ],
+  "nodes": {
+    "arc": {
+      "type": "ElectricArc",
+      "config": {
+        "arc_mode": "SingleBolt",
+        "oversample_factor": 4
+      },
+      "params": {
+        "voltage_kv": "macros.bolt_voltage_kv",
+        "gap_mm": 240.0,
+        "stability": 0.35,
+        "hum_mix": 0.05,
+        "pressure_scale_pa": 22000.0
+      }
+    },
+    "thunder": {
+      "type": "FriedlanderBlast",
+      "config": {
+        "mode": "Parametric"
+      },
+      "params": {
+        "peak_pressure_kpa": "8.0 + 20.0 * macros.thunder_intensity",
+        "positive_phase_ms": 14.0,
+        "decay_alpha": 1.35,
+        "rise_time_us": 120.0,
+        "weak_shock_broadening": 0.45
+      }
+    },
+    "air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": false,
+        "max_distance_m": 2000.0
+      },
+      "params": {
+        "distance_m": "macros.strike_distance_m",
+        "source_height_m": 35.0,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 250.0,
+        "temp_c": 16.0,
+        "humidity_pct": 82.0
+      }
+    },
+    "outdoor_tail": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "OutdoorTerrain",
+        "terrain_preset": "open_valley"
+      },
+      "params": {
+        "wall_absorption": 0.25,
+        "rt60_s": 2.2,
+        "early_mix": 0.35,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": 152.0,
+        "mic_overload": 0.45,
+        "transient_attack": 0.4,
+        "sub_punch_db": "7.0 * macros.thunder_intensity",
+        "sub_start_hz": 75.0,
+        "sub_end_hz": 28.0,
+        "sub_decay_ms": 220.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    {
+      "from": "arc.out",
+      "to": "air.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "thunder.out",
+      "to": "air.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "air.out",
+      "to": "outdoor_tail.in",
+      "gain_db": -3.0
+    },
+    {
+      "from": "air.out",
+      "to": "master.in",
+      "gain_db": 0.0
+    },
+    {
+      "from": "outdoor_tail.out",
+      "to": "master.in",
+      "gain_db": -5.0
+    }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "dry": "air.out",
+    "tail": "outdoor_tail.out"
+  }
+}

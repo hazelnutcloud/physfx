@@ -19,11 +19,19 @@ use serde_json::{Value, json};
 
 const PHYSFX_BIN: &str = env!("CARGO_BIN_EXE_physfx");
 
-const ALL_PHASE1_NODES: &[&str] = &[
+const ALL_BUILTIN_NODES: &[&str] = &[
+    "AcousticSpace",
+    "AeolianWhoosh",
+    "AtmosphericPropagation",
+    "BallisticNWave",
     "ContactExciter",
+    "CoupledFrictionModal",
+    "ElectricArc",
+    "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
     "ModalBank",
+    "SpatialPanner",
     "utility.ControlMix",
     "utility.Envelope",
     "utility.Filter",
@@ -33,6 +41,30 @@ const ALL_PHASE1_NODES: &[&str] = &[
 ];
 
 const ALL_STARTER_PRESETS: &[(&str, &str)] = &[
+    (
+        "assault_rifle_556_downrange",
+        "presets/assault_rifle_556_downrange.physfx.json",
+    ),
+    ("brake_squeal", "presets/brake_squeal.physfx.json"),
+    (
+        "explosion_artillery",
+        "presets/explosion_artillery.physfx.json",
+    ),
+    ("friedlander_blast", "presets/friedlander_blast.physfx.json"),
+    ("lightning_strike", "presets/lightning_strike.physfx.json"),
+    (
+        "phase1_gunshot_core",
+        "presets/phase1_gunshot_core.physfx.json",
+    ),
+    ("steel_impact", "presets/steel_impact.physfx.json"),
+    ("sword_whoosh", "presets/sword_whoosh.physfx.json"),
+    (
+        "utility_synth_sweep",
+        "presets/utility_synth_sweep.physfx.json",
+    ),
+];
+
+const PHASE1_STARTER_PRESETS: &[(&str, &str)] = &[
     ("friedlander_blast", "presets/friedlander_blast.physfx.json"),
     ("steel_impact", "presets/steel_impact.physfx.json"),
     (
@@ -249,8 +281,8 @@ fn schema_all_matches_committed_patch_v2_schema_byte_for_byte() {
     );
     assert_eq!(bundle["schema_version"], "2.0");
     let nodes = bundle["nodes"].as_object().expect("bundle.nodes object");
-    assert_eq!(nodes.len(), ALL_PHASE1_NODES.len());
-    for &node in ALL_PHASE1_NODES {
+    assert_eq!(nodes.len(), ALL_BUILTIN_NODES.len());
+    for &node in ALL_BUILTIN_NODES {
         assert!(nodes.contains_key(node), "bundle.nodes missing `{node}`");
     }
 }
@@ -288,12 +320,12 @@ fn canonical_materials_file_matches_graph_material_presets_json() {
 
 #[test]
 fn schema_discovery_list_nodes_and_typo_suggestion() {
-    // --list returns all 10 Phase 1 nodes with type, category, summary, ports.
+    // --list returns all 18 built-in Phase 1 + Phase 2 nodes with type, category, summary, ports.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list");
     let list_val = parse_stdout_json(&list_out, "schema --list");
     let entries = list_val.as_array().expect("schema --list JSON array");
-    assert_eq!(entries.len(), ALL_PHASE1_NODES.len());
+    assert_eq!(entries.len(), ALL_BUILTIN_NODES.len());
 
     let listed_types: Vec<&str> = entries
         .iter()
@@ -306,15 +338,15 @@ fn schema_discovery_list_nodes_and_typo_suggestion() {
         })
         .collect();
 
-    for &expected in ALL_PHASE1_NODES {
+    for &expected in ALL_BUILTIN_NODES {
         assert!(
             listed_types.contains(&expected),
             "schema --list missing `{expected}`"
         );
     }
 
-    // --node <Name> succeeds for every one of the 10 Phase 1 nodes.
-    for &node_name in ALL_PHASE1_NODES {
+    // --node <Name> succeeds for every one of the 18 built-in nodes.
+    for &node_name in ALL_BUILTIN_NODES {
         let out = run_cli(&["schema", "--node", node_name, "--json"]);
         assert_exit_code(&out, 0, &format!("schema --node {node_name}"));
         let schema = parse_stdout_json(&out, &format!("schema --node {node_name}"));
@@ -420,7 +452,7 @@ fn all_four_starter_presets_validate_render_telemetry_and_wav_chunks() {
     let tmp = TempDir::new("all_presets_render");
     let root = repo_root();
 
-    for &(name, rel_path) in ALL_STARTER_PRESETS {
+    for &(name, rel_path) in PHASE1_STARTER_PRESETS {
         let preset_path = root.join(rel_path);
         let preset_str = preset_path.to_string_lossy().into_owned();
 
@@ -805,7 +837,7 @@ main = "master.out"
 }
 
 // ============================================================================
-// 6. Phase 2/3/4 Stubs & Deferred Flags Clean JSON Errors
+// 6. Phase 3/4 Stubs Return Clean JSON Errors
 // ============================================================================
 
 #[test]
@@ -816,34 +848,9 @@ fn deferred_phase_commands_and_flags_return_clean_json_errors() {
         .to_string_lossy()
         .into_owned();
     let wav_str = tmp.child("out.wav").to_string_lossy().into_owned();
-    let plot_str = tmp.child("spec.png").to_string_lossy().into_owned();
     let dir_str = tmp.path().to_string_lossy().into_owned();
 
     let cases: &[(&str, Vec<&str>)] = &[
-        (
-            "render --plot",
-            vec![
-                "render",
-                &preset_str,
-                "-o",
-                &wav_str,
-                "--plot",
-                &plot_str,
-                "--json",
-            ],
-        ),
-        (
-            "analyze --reference",
-            vec!["analyze", &wav_str, "--reference", &wav_str, "--json"],
-        ),
-        (
-            "analyze --plot",
-            vec!["analyze", &wav_str, "--plot", &plot_str, "--json"],
-        ),
-        (
-            "batch stub",
-            vec!["batch", &preset_str, "--out-dir", &dir_str, "--json"],
-        ),
         (
             "loop stub",
             vec!["loop", &preset_str, "-o", &wav_str, "--json"],
