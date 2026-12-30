@@ -2,6 +2,10 @@
 
 //! `physfx-engine`: High-level orchestrator facade shared by `physfx-cli` and `physfx-mcp`.
 
+pub mod post_process;
+pub mod render;
+pub mod validate;
+
 use std::collections::BTreeMap;
 
 use physfx_analysis::AnalysisError;
@@ -9,7 +13,17 @@ use physfx_core::node::DspError;
 use physfx_graph::GraphError;
 use physfx_io::IoError;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use thiserror::Error;
+
+pub use post_process::{ProcessedAudio, apply_post_process};
+pub use render::{
+    RenderOutput, WrittenRenderFiles, render_patch, render_patch_with_registry, stem_output_path,
+    to_wav_bit_depth, write_render_outputs,
+};
+pub use validate::{
+    ValidationReport, check_resource_limits, validate_patch, validate_patch_with_registry,
+};
 
 /// Standardized CLI & MCP error codes defined in Section 6 of the specification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,4 +103,89 @@ pub struct RenderRequest {
     pub stems: Vec<String>,
     pub analyze: bool,
     pub limits: ResourceLimits,
+}
+
+/// Formats an [`EngineError`] into a structured machine-readable JSON payload shared across
+/// `physfx-cli` (`--json`) and `physfx-mcp`.
+pub fn error_to_json(err: &EngineError) -> Value {
+    let exit_code = err.exit_code() as u8;
+    match err {
+        EngineError::Graph(GraphError::SchemaValidation {
+            json_pointer,
+            message,
+            suggestion,
+        }) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "schema_validation",
+            "message": message,
+            "json_pointer": json_pointer,
+            "suggestion": suggestion,
+        }),
+        EngineError::Graph(GraphError::Expression {
+            json_pointer,
+            message,
+        }) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "expression_error",
+            "message": message,
+            "json_pointer": json_pointer,
+        }),
+        EngineError::Graph(GraphError::Topology(message)) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "graph_topology",
+            "message": message,
+        }),
+        EngineError::NumericalInstability {
+            node_id,
+            sample_index,
+        } => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "numerical_instability",
+            "message": err.to_string(),
+            "node_id": node_id,
+            "sample_index": sample_index,
+        }),
+        EngineError::Dsp(DspError::NumericalInstability { sample_offset }) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "numerical_instability",
+            "message": err.to_string(),
+            "node_id": Value::Null,
+            "sample_index": *sample_offset as u64,
+        }),
+        EngineError::ResourceLimit(message) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "resource_limit_exceeded",
+            "message": message,
+        }),
+        EngineError::Dsp(_) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "dsp_error",
+            "message": err.to_string(),
+        }),
+        EngineError::Analysis(_) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "analysis_error",
+            "message": err.to_string(),
+        }),
+        EngineError::Io(_) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "io_error",
+            "message": err.to_string(),
+        }),
+        EngineError::NotImplemented(_) => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "not_implemented",
+            "message": err.to_string(),
+        }),
+    }
 }
