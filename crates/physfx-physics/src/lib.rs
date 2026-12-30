@@ -19,10 +19,82 @@ extern crate alloc;
 
 pub mod blasts;
 pub mod engines {}
-pub mod fluids_wind_electric {}
+pub mod fluids_wind_electric;
 pub mod solids;
 
-use physfx_core::prelude::{DspError, NodeDescriptor};
+use core::fmt;
+use physfx_core::prelude::{DspError, NodeDescriptor, OversampleFactor};
+use serde::de::{self, Visitor};
+use serde::{Deserializer, Serializer};
+
+/// Serde adapter for [`OversampleFactor`] that serializes as an integer (`1`, `2`, `4`, `8`)
+/// and accepts either integer `1 | 2 | 4 | 8` or string `"X1" | "X2" | "X4" | "X8"` when
+/// deserializing (matching `physfx-fx`).
+pub mod serde_oversample {
+    use super::*;
+
+    pub fn serialize<S>(factor: &OversampleFactor, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_u8(factor.factor() as u8)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<OversampleFactor, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct OversampleVisitor;
+
+        impl<'de> Visitor<'de> for OversampleVisitor {
+            type Value = OversampleFactor;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("oversample factor 1, 2, 4, or 8 (or \"X1\"..\"X8\")")
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                match v {
+                    1 => Ok(OversampleFactor::X1),
+                    2 => Ok(OversampleFactor::X2),
+                    4 => Ok(OversampleFactor::X4),
+                    8 => Ok(OversampleFactor::X8),
+                    _ => Err(E::custom("oversample_factor must be 1, 2, 4, or 8")),
+                }
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                if v < 0 {
+                    return Err(E::custom("oversample_factor must be 1, 2, 4, or 8"));
+                }
+                self.visit_u64(v as u64)
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                match v {
+                    "X1" | "x1" | "1" => Ok(OversampleFactor::X1),
+                    "X2" | "x2" | "2" => Ok(OversampleFactor::X2),
+                    "X4" | "x4" | "4" => Ok(OversampleFactor::X4),
+                    "X8" | "x8" | "8" => Ok(OversampleFactor::X8),
+                    _ => Err(E::custom(
+                        "oversample_factor must be 1, 2, 4, 8, or \"X1\"..\"X8\"",
+                    )),
+                }
+            }
+        }
+
+        deserializer.deserialize_any(OversampleVisitor)
+    }
+}
 
 /// Static physical parameter metadata exposed by every physics module for schema generation,
 /// validation, and agent discovery (`physfx schema --node <Name>`).
@@ -60,13 +132,18 @@ impl ParamMeta {
     }
 }
 
-static DESCRIPTORS: [&NodeDescriptor; 3] = [
+static DESCRIPTORS: [&NodeDescriptor; 8] = [
     &blasts::FRIEDLANDER_BLAST_DESCRIPTOR,
     &solids::MODAL_BANK_DESCRIPTOR,
     &solids::CONTACT_EXCITER_DESCRIPTOR,
+    &blasts::BALLISTIC_NWAVE_DESCRIPTOR,
+    &blasts::FIREBALL_TURBULENCE_DESCRIPTOR,
+    &solids::COUPLED_FRICTION_MODAL_DESCRIPTOR,
+    &fluids_wind_electric::AEOLIAN_WHOOSH_DESCRIPTOR,
+    &fluids_wind_electric::ELECTRIC_ARC_DESCRIPTOR,
 ];
 
-/// Returns static descriptors for all implemented Phase 1 physics modules.
+/// Returns static descriptors for all implemented Phase 1 + Phase 2 physics modules.
 pub fn descriptors() -> &'static [&'static NodeDescriptor] {
     &DESCRIPTORS
 }
