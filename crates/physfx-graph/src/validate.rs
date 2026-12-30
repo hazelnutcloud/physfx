@@ -17,8 +17,10 @@ use serde_json::Value;
 use crate::GraphError;
 use crate::automation::{AutomationTarget, CompiledAutomationLane};
 use crate::expr_compiler::{CompiledExpr, compile_expr_with_deps};
+use crate::jitter::validate_jitter_rules;
+pub use crate::jitter::{JitterTarget, ValidatedJitterRule};
 use crate::registry::{NodeRegistry, ParamSpecMeta, suggest_nearest};
-use crate::schema::{JitterDistribution, ParamValue, Patch};
+use crate::schema::{ParamValue, Patch};
 
 /// Minimum supported sample rate (Hz).
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
@@ -96,37 +98,6 @@ pub struct CompiledParamExpr {
     pub expr: CompiledExpr,
     pub min: f64,
     pub max: f64,
-}
-
-/// Validated variation jitter target.
-#[derive(Clone, Debug, PartialEq)]
-pub enum JitterTarget {
-    Macro {
-        name: String,
-        slot: u16,
-        min: f64,
-        max: f64,
-    },
-    NodeParam {
-        node_id: String,
-        param: String,
-        min: f64,
-        max: f64,
-    },
-    EventTime {
-        event_index: usize,
-        event_id: String,
-    },
-}
-
-/// Validated variation jitter rule.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ValidatedJitterRule {
-    pub raw_target: String,
-    pub target: JitterTarget,
-    pub distribution: JitterDistribution,
-    pub range_pct: Option<f64>,
-    pub range_abs: Option<f64>,
 }
 
 /// Validated node instance metadata and resolved initial parameters.
@@ -859,172 +830,6 @@ fn validate_automation(
     Ok((compiled_lanes, automated_node_params))
 }
 
-fn validate_jitter_rules(
-    patch: &Patch,
-    macro_slots: &BTreeMap<String, u16>,
-    macro_bounds: &[(f64, f64)],
-    nodes: &BTreeMap<String, ValidatedNode>,
-    config_keys_by_node: &BTreeMap<String, BTreeSet<String>>,
-    events: &[ValidatedEvent],
-) -> Result<Vec<ValidatedJitterRule>, GraphError> {
-    let Some(variations) = &patch.variations else {
-        return Ok(Vec::new());
-    };
-
-    let mut rules = Vec::with_capacity(variations.jitter.len());
-    for (i, rule) in variations.jitter.iter().enumerate() {
-        let ptr = format!("/variations/jitter/{i}/target");
-        if rule.range_pct.is_none() && rule.range_abs.is_none() {
-            return Err(GraphError::SchemaValidation {
-                json_pointer: format!("/variations/jitter/{i}"),
-                message: "jitter rule must specify `range_pct` and/or `range_abs`".to_string(),
-                suggestion: None,
-            });
-        }
-        if let Some(pct) = rule.range_pct
-            && (!pct.is_finite() || pct < 0.0)
-        {
-            return Err(GraphError::SchemaValidation {
-                json_pointer: format!("/variations/jitter/{i}/range_pct"),
-                message: format!("range_pct must be finite and >= 0.0, got {pct}"),
-                suggestion: None,
-            });
-        }
-        if let Some(abs) = rule.range_abs
-            && (!abs.is_finite() || abs < 0.0)
-        {
-            return Err(GraphError::SchemaValidation {
-                json_pointer: format!("/variations/jitter/{i}/range_abs"),
-                message: format!("range_abs must be finite and >= 0.0, got {abs}"),
-                suggestion: None,
-            });
-        }
-
-        let target = if let Some(macro_name) = rule.target.strip_prefix("macros.") {
-            let Some(&slot) = macro_slots.get(macro_name) else {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!("jitter targets unknown macro `{macro_name}`"),
-                    suggestion: suggest_nearest(macro_name, macro_slots.keys().map(String::as_str))
-                        .map(|s| format!("macros.{s}")),
-                });
-            };
-            let (min, max) = macro_bounds[slot as usize];
-            JitterTarget::Macro {
-                name: macro_name.to_string(),
-                slot,
-                min,
-                max,
-            }
-        } else if let Some(rest) = rule.target.strip_prefix("nodes.") {
-            let parts: Vec<&str> = rest.split('.').collect();
-            if parts.len() >= 2 && parts[1] == "config" {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!(
-                        "cannot jitter init-time `config` field `{}`; only macros, node `params`, or event `time_s` may be jittered",
-                        rule.target
-                    ),
-                    suggestion: None,
-                });
-            }
-            if parts.len() != 3 || parts[1] != "params" {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!(
-                        "invalid jitter target `{}`; expected `nodes.<id>.params.<param>`, `macros.<name>`, or `events.<id>.time_s`",
-                        rule.target
-                    ),
-                    suggestion: None,
-                });
-            }
-            let (node_id, param) = (parts[0], parts[2]);
-            let Some(node) = nodes.get(node_id) else {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!("jitter targets unknown node `{node_id}`"),
-                    suggestion: suggest_nearest(node_id, nodes.keys().map(String::as_str)),
-                });
-            };
-            let Some(&meta) = node.param_metas.get(param) else {
-                if config_keys_by_node
-                    .get(node_id)
-                    .is_some_and(|keys| keys.contains(param))
-                {
-                    return Err(GraphError::SchemaValidation {
-                        json_pointer: ptr,
-                        message: format!(
-                            "cannot jitter init-time `config` field `{param}` on node `{node_id}`"
-                        ),
-                        suggestion: None,
-                    });
-                }
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!("jitter targets unknown param `{param}` on node `{node_id}`"),
-                    suggestion: suggest_nearest(param, node.param_metas.keys().map(String::as_str)),
-                });
-            };
-            JitterTarget::NodeParam {
-                node_id: node_id.to_string(),
-                param: param.to_string(),
-                min: meta.min,
-                max: meta.max,
-            }
-        } else if let Some(rest) = rule.target.strip_prefix("events.") {
-            let Some((event_id, field)) = rest.split_once('.') else {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!(
-                        "invalid event jitter target `{}`; expected `events.<event_id>.time_s`",
-                        rule.target
-                    ),
-                    suggestion: None,
-                });
-            };
-            if field != "time_s" {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!(
-                        "unsupported event jitter field `{field}`; only `events.<event_id>.time_s` is supported"
-                    ),
-                    suggestion: Some(format!("events.{event_id}.time_s")),
-                });
-            }
-            let Some(event_index) = events.iter().position(|e| e.id == event_id) else {
-                return Err(GraphError::SchemaValidation {
-                    json_pointer: ptr,
-                    message: format!("jitter targets unknown event `{event_id}`"),
-                    suggestion: suggest_nearest(event_id, events.iter().map(|e| e.id.as_str())),
-                });
-            };
-            JitterTarget::EventTime {
-                event_index,
-                event_id: event_id.to_string(),
-            }
-        } else {
-            return Err(GraphError::SchemaValidation {
-                json_pointer: ptr,
-                message: format!(
-                    "invalid jitter target `{}`; expected `macros.<name>`, `nodes.<id>.params.<param>`, or `events.<id>.time_s`",
-                    rule.target
-                ),
-                suggestion: None,
-            });
-        };
-
-        rules.push(ValidatedJitterRule {
-            raw_target: rule.target.clone(),
-            target,
-            distribution: rule.distribution,
-            range_pct: rule.range_pct,
-            range_abs: rule.range_abs,
-        });
-    }
-
-    Ok(rules)
-}
-
 fn find_port_with_index(
     ports: &[PortSpec],
     name: &str,
@@ -1635,6 +1440,14 @@ pub(crate) fn diagnose_patch_value(root: &Value) -> Option<GraphError> {
                 ) {
                     return Some(err);
                 }
+                if let Some(target_v) = io.get("target")
+                    && !target_v.is_string()
+                {
+                    return Some(type_err(
+                        &["variations", "jitter", &idx, "target"],
+                        "string",
+                    ));
+                }
                 if let Some(dist) = io.get("distribution")
                     && let Some(err) = check_enum_variant(
                         dist,
@@ -1644,6 +1457,17 @@ pub(crate) fn diagnose_patch_value(root: &Value) -> Option<GraphError> {
                     )
                 {
                     return Some(err);
+                }
+                for num_k in ["range_pct", "range_abs"] {
+                    if let Some(v) = io.get(num_k)
+                        && !v.is_null()
+                        && !v.is_number()
+                    {
+                        return Some(type_err(
+                            &["variations", "jitter", &idx, num_k],
+                            "number or null",
+                        ));
+                    }
                 }
             }
         }

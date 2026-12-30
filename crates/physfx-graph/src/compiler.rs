@@ -4,25 +4,23 @@
 use std::collections::BTreeMap;
 
 use physfx_core::dsp::DelayLine64;
-use physfx_core::math::{clamp, db_to_lin, exp, fabs, ln, round};
+use physfx_core::math::{db_to_lin, round};
 use physfx_core::node::{DspNode, PrepareContext};
-use physfx_core::rng::NodeRng;
 use physfx_core::signal::{
     AudioBuf, ChannelCount, DEFAULT_BLOCK_SIZE, EventPayload, MAX_BLOCK_SIZE, PortType,
 };
 
 use crate::GraphError;
 use crate::automation::{AutomationTarget, CompiledAutomationLane};
+use crate::jitter::{JitterTarget, resolve_jitter};
 use crate::registry::NodeRegistry;
 use crate::runtime::{
     CompiledAudioEdge, CompiledControlDestination, CompiledControlEdge, CompiledGraph,
-    CompiledMacroAutomation, CompiledNode, CompiledOutput, CompiledParamAutomation,
-    CompiledParamBinding, PdcDelay, ScheduledEvent,
+    CompiledGraphParts, CompiledMacroAutomation, CompiledNode, CompiledOutput,
+    CompiledParamAutomation, CompiledParamBinding, PdcDelay, ScheduledEvent,
 };
-use crate::schema::{JitterDistribution, Patch};
-use crate::validate::{
-    ConnectionDestination, JitterTarget, ValidatedPatch, escape_json_pointer, validate_patch,
-};
+use crate::schema::Patch;
+use crate::validate::{ConnectionDestination, ValidatedPatch, escape_json_pointer, validate_patch};
 
 /// Options controlling graph compilation.
 #[derive(Clone, Debug)]
@@ -32,8 +30,10 @@ pub struct CompileOptions {
     /// Variation index used for deterministic per-node PRNG derivation and jitter streams.
     pub variation_index: u32,
     /// Whether `variations.jitter` rules should be applied during compilation.
-    /// Defaults to `variation_index > 0` in [`CompiledGraph::compile`].
+    /// Defaults to `false` so nominal single renders stay bit-identical to Phase 1.
     pub apply_jitter: bool,
+    /// Optional global seed override (e.g., `physfx batch --seed`), overriding `patch.render.seed`.
+    pub seed_override: Option<u64>,
     /// Maximum outer processing block size in frames (`1..=MAX_BLOCK_SIZE`).
     pub max_block_size: usize,
 }
@@ -44,6 +44,7 @@ impl Default for CompileOptions {
             macro_overrides: BTreeMap::new(),
             variation_index: 0,
             apply_jitter: false,
+            seed_override: None,
             max_block_size: DEFAULT_BLOCK_SIZE,
         }
     }
@@ -89,102 +90,19 @@ pub fn compile_validated_graph(
         });
     }
 
-    // 1. Copy mutable resolved state (macros, node params, event times) and apply optional jitter
-    //    in deterministic Section 3.5 evaluation order.
-    let mut macro_values = validated.macro_values.clone();
-    let mut resolved_node_params: BTreeMap<String, BTreeMap<String, f64>> = validated
-        .nodes
-        .iter()
-        .map(|(id, n)| (id.clone(), n.resolved_params.clone()))
-        .collect();
-    let mut event_times: Vec<f64> = validated.events.iter().map(|e| e.time_s).collect();
-
-    if options.apply_jitter && !validated.jitter_rules.is_empty() {
-        // 1a. Macro jitter first (so macro-bound expressions can re-evaluate deterministically).
-        let mut macro_jittered = false;
-        for rule in &validated.jitter_rules {
-            if let JitterTarget::Macro { slot, min, max, .. } = &rule.target {
-                let mut rng =
-                    NodeRng::for_jitter(validated.seed, &rule.raw_target, options.variation_index);
-                let base = macro_values[*slot as usize];
-                let jittered = apply_jitter_sample(
-                    base,
-                    rule.distribution,
-                    rule.range_pct,
-                    rule.range_abs,
-                    &mut rng,
-                );
-                macro_values[*slot as usize] = clamp(jittered, *min, *max);
-                macro_jittered = true;
-            }
-        }
-        if macro_jittered {
-            for expr in &validated.param_exprs {
-                let val =
-                    expr.expr
-                        .program
-                        .eval(&macro_values)
-                        .map_err(|e| GraphError::Expression {
-                            json_pointer: format!(
-                                "/nodes/{}/params/{}",
-                                escape_json_pointer(&expr.node_id),
-                                escape_json_pointer(&expr.param_name)
-                            ),
-                            message: format!("failed evaluating jittered macro expression: {e}"),
-                        })?;
-                if let Some(params) = resolved_node_params.get_mut(&expr.node_id) {
-                    params.insert(expr.param_name.clone(), clamp(val, expr.min, expr.max));
-                }
-            }
-        }
-
-        // 1b. Direct node param and event timing jitter.
-        for rule in &validated.jitter_rules {
-            match &rule.target {
-                JitterTarget::Macro { .. } => {}
-                JitterTarget::NodeParam {
-                    node_id,
-                    param,
-                    min,
-                    max,
-                } => {
-                    let mut rng = NodeRng::for_jitter(
-                        validated.seed,
-                        &rule.raw_target,
-                        options.variation_index,
-                    );
-                    if let Some(params) = resolved_node_params.get_mut(node_id)
-                        && let Some(val) = params.get_mut(param)
-                    {
-                        let jittered = apply_jitter_sample(
-                            *val,
-                            rule.distribution,
-                            rule.range_pct,
-                            rule.range_abs,
-                            &mut rng,
-                        );
-                        *val = clamp(jittered, *min, *max);
-                    }
-                }
-                JitterTarget::EventTime { event_index, .. } => {
-                    let mut rng = NodeRng::for_jitter(
-                        validated.seed,
-                        &rule.raw_target,
-                        options.variation_index,
-                    );
-                    let base = event_times[*event_index];
-                    let jittered = apply_jitter_sample(
-                        base,
-                        rule.distribution,
-                        rule.range_pct,
-                        rule.range_abs,
-                        &mut rng,
-                    );
-                    event_times[*event_index] = if jittered < 0.0 { 0.0 } else { jittered };
-                }
-            }
-        }
-    }
+    // 1. Resolve effective seed and apply optional variation jitter in exact Section 3.5 order.
+    let effective_seed = options.seed_override.unwrap_or(validated.seed);
+    let resolved = resolve_jitter(
+        validated,
+        effective_seed,
+        options.variation_index,
+        options.apply_jitter,
+    )?;
+    let macro_values = resolved.macro_values;
+    let resolved_node_params = resolved.node_params;
+    let event_times = resolved.event_times;
+    let resolved_event_times_s = resolved.event_times_by_id;
+    let resolved_jitter_values = resolved.jitter_values;
 
     // 2. Map topological order to compact node indices 0..N.
     let node_count = validated.topo_order.len();
@@ -211,7 +129,7 @@ pub fn compile_validated_graph(
         let prepare_ctx = PrepareContext {
             sample_rate: validated.sample_rate,
             max_block_size: options.max_block_size,
-            global_seed: validated.seed,
+            global_seed: effective_seed,
             variation_index: options.variation_index,
             node_id: node_id.clone(),
         };
@@ -282,7 +200,7 @@ pub fn compile_validated_graph(
 
     // 5. Build per-node compiled execution structures, edge PDC delays, and scheduled events.
     let mut compiled_nodes = Vec::with_capacity(node_count);
-    let mut initial_dynamic_params: Vec<(usize, usize, f64)> = Vec::new();
+    let mut initial_dynamic_params_map: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut dsp_iter = dsp_nodes.into_iter();
 
     for v in 0..node_count {
@@ -367,7 +285,7 @@ pub fn compile_validated_graph(
                         .get(node_id)
                         .and_then(|m| m.get(param_name))
                     {
-                        initial_dynamic_params.push((v, param_id, init_val));
+                        initial_dynamic_params_map.insert((v, param_id), init_val);
                     }
                     let delay_samples = pdc_in_latency[v].saturating_sub(pdc_out_latency[src_idx]);
                     let pdc_delay = (delay_samples > 0)
@@ -393,8 +311,9 @@ pub fn compile_validated_graph(
         let pdc_shift = pdc_in_latency[v] as u64;
         for (ev_i, ev) in validated.events.iter().enumerate() {
             if ev.target_node == *node_id {
-                let sample_index =
-                    (round(event_times[ev_i] * sr_f64).max(0.0) as u64).saturating_add(pdc_shift);
+                let sample_f = round(event_times[ev_i] * sr_f64);
+                let sample_u64 = if sample_f < 0.0 { 0.0 } else { sample_f } as u64;
+                let sample_index = sample_u64.saturating_add(pdc_shift);
                 scheduled_events.push(ScheduledEvent {
                     sample_index,
                     payload: EventPayload {
@@ -443,7 +362,7 @@ pub fn compile_validated_graph(
             .get(&expr.node_id)
             .and_then(|m| m.get(&expr.param_name))
         {
-            initial_dynamic_params.push((node_idx, param_id, init_val));
+            initial_dynamic_params_map.insert((node_idx, param_id), init_val);
         }
         param_bindings.push(CompiledParamBinding {
             node_idx,
@@ -453,6 +372,24 @@ pub fn compile_validated_graph(
             min: expr.min,
             max: expr.max,
         });
+    }
+
+    // Record jittered node params in `initial_dynamic_params_map` so `CompiledGraph::reset()`
+    // deterministically restores every jittered dynamic parameter before `node.dsp.reset()`.
+    if options.apply_jitter {
+        for rule in &validated.jitter_rules {
+            if let JitterTarget::NodeParam { node_id, param, .. } = &rule.target {
+                let node_idx = *node_index_by_id
+                    .get(node_id)
+                    .expect("validated jitter node exists");
+                if let Some(param_id) = compiled_nodes[node_idx].dsp.param_id(param)
+                    && let Some(&init_val) =
+                        resolved_node_params.get(node_id).and_then(|m| m.get(param))
+                {
+                    initial_dynamic_params_map.insert((node_idx, param_id), init_val);
+                }
+            }
+        }
     }
 
     let mut macro_automations: Vec<CompiledMacroAutomation> = Vec::new();
@@ -466,9 +403,14 @@ pub fn compile_validated_graph(
             &resolved_node_params,
             &mut macro_automations,
             &mut param_automations,
-            &mut initial_dynamic_params,
+            &mut initial_dynamic_params_map,
         )?;
     }
+
+    let initial_dynamic_params: Vec<(usize, usize, f64)> = initial_dynamic_params_map
+        .into_iter()
+        .map(|((node_idx, param_id), val)| (node_idx, param_id, val))
+        .collect();
 
     // 7. Compile output buses with output-level PDC delay alignment.
     let mut outputs = Vec::with_capacity(validated.outputs.len());
@@ -499,25 +441,28 @@ pub fn compile_validated_graph(
         .map(|(i, name)| (name.clone(), macro_values[i]))
         .collect();
 
-    Ok(CompiledGraph::from_parts(
-        validated.sample_rate,
-        validated.channels,
-        validated.duration_s,
-        options.max_block_size,
+    Ok(CompiledGraph::from_parts(CompiledGraphParts {
+        sample_rate: validated.sample_rate,
+        channels: validated.channels,
+        duration_s: validated.duration_s,
+        effective_seed,
+        max_block_size: options.max_block_size,
         total_pdc_latency,
-        validated.macro_slots.clone(),
-        validated.macro_bounds.clone(),
+        macro_slots: validated.macro_slots.clone(),
+        macro_bounds: validated.macro_bounds.clone(),
         macro_values,
         resolved_macros,
         resolved_node_params,
-        compiled_nodes,
+        resolved_jitter_values,
+        resolved_event_times_s,
+        nodes: compiled_nodes,
         param_bindings,
         macro_automations,
         param_automations,
         initial_dynamic_params,
         outputs,
         main_output_index,
-    ))
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -529,7 +474,7 @@ fn compile_automation_binding(
     resolved_node_params: &BTreeMap<String, BTreeMap<String, f64>>,
     macro_automations: &mut Vec<CompiledMacroAutomation>,
     param_automations: &mut Vec<CompiledParamAutomation>,
-    initial_dynamic_params: &mut Vec<(usize, usize, f64)>,
+    initial_dynamic_params_map: &mut BTreeMap<(usize, usize), f64>,
 ) -> Result<(), GraphError> {
     match lane.target() {
         AutomationTarget::Macro(macro_name) => {
@@ -554,7 +499,7 @@ fn compile_automation_binding(
             let param_id =
                 resolve_runtime_param_id(compiled_nodes[node_idx].dsp.as_ref(), node_id, param)?;
             if let Some(&init_val) = resolved_node_params.get(node_id).and_then(|m| m.get(param)) {
-                initial_dynamic_params.push((node_idx, param_id, init_val));
+                initial_dynamic_params_map.insert((node_idx, param_id), init_val);
             }
             param_automations.push(CompiledParamAutomation {
                 node_idx,
@@ -587,34 +532,4 @@ fn resolve_runtime_param_id(
             suggestion: None,
         }
     })
-}
-
-fn apply_jitter_sample(
-    base: f64,
-    dist: JitterDistribution,
-    range_pct: Option<f64>,
-    range_abs: Option<f64>,
-    rng: &mut NodeRng,
-) -> f64 {
-    let delta = range_abs.unwrap_or(0.0) + range_pct.unwrap_or(0.0) * fabs(base);
-    if delta == 0.0 {
-        return base;
-    }
-    match dist {
-        JitterDistribution::Uniform => base + rng.next_bipolar_f64() * delta,
-        JitterDistribution::NormalClamped => {
-            let z = clamp(rng.next_normal_f64() / 3.0, -1.0, 1.0);
-            base + z * delta
-        }
-        JitterDistribution::LogNormal => {
-            if base > 0.0 {
-                let frac = range_pct.unwrap_or(delta / base);
-                let z = clamp(rng.next_normal_f64() / 3.0, -1.0, 1.0);
-                base * exp(z * ln(1.0 + frac))
-            } else {
-                let z = clamp(rng.next_normal_f64() / 3.0, -1.0, 1.0);
-                base + z * delta
-            }
-        }
-    }
 }

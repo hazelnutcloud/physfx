@@ -8,6 +8,7 @@ pub mod automation;
 pub mod builtins;
 pub mod compiler;
 pub mod expr_compiler;
+pub mod jitter;
 pub mod registry;
 pub mod runtime;
 pub mod schema;
@@ -19,6 +20,11 @@ pub use automation::{AutomationTarget, CompiledAutomationLane, parse_automation_
 pub use builtins::register_phase1_builtins;
 pub use compiler::{CompileOptions, compile_graph, compile_validated_graph};
 pub use expr_compiler::{CompiledExpr, compile_expr, compile_expr_with_deps, expr_macro_slots};
+pub use jitter::{
+    JitterRange, JitterTarget, ParsedJitterTarget, ResolvedJitter, ValidatedJitterRule,
+    apply_jitter_sample, clamp_jittered, parse_jitter_target, resolve_jitter,
+    validate_jitter_rules,
+};
 pub use registry::{
     NodeFactory, NodeRegistry, NodeSchemaInfo, ParamSpecMeta, all_nodes_json_schema,
     default_registry, full_schema_bundle, levenshtein_distance, material_presets_json,
@@ -31,9 +37,9 @@ pub use schema::{
     ParamValue, Patch, PatchMeta, PostProcessConfig, RenderConfig, VariationSpec,
 };
 pub use validate::{
-    CompiledParamExpr, ConnectionDestination, JitterTarget, MAX_PORTS_PER_NODE, MAX_SAMPLE_RATE,
-    MIN_SAMPLE_RATE, ResolvedConnection, ResolvedOutput, ValidatedEvent, ValidatedJitterRule,
-    ValidatedNode, ValidatedPatch, escape_json_pointer, join_json_pointer, validate_patch,
+    CompiledParamExpr, ConnectionDestination, MAX_PORTS_PER_NODE, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE,
+    ResolvedConnection, ResolvedOutput, ValidatedEvent, ValidatedNode, ValidatedPatch,
+    escape_json_pointer, join_json_pointer, validate_patch,
 };
 
 /// Errors emitted during patch parsing, validation, or graph compilation.

@@ -199,11 +199,35 @@ pub(crate) struct CompiledOutput {
     pub(crate) pdc_delay: Option<PdcDelay>,
 }
 
+pub(crate) struct CompiledGraphParts {
+    pub(crate) sample_rate: SampleRate,
+    pub(crate) channels: ChannelCount,
+    pub(crate) duration_s: f64,
+    pub(crate) effective_seed: u64,
+    pub(crate) max_block_size: usize,
+    pub(crate) total_pdc_latency: usize,
+    pub(crate) macro_slots: BTreeMap<String, u16>,
+    pub(crate) macro_bounds: Vec<(f64, f64)>,
+    pub(crate) macro_values: Vec<f64>,
+    pub(crate) resolved_macros: BTreeMap<String, f64>,
+    pub(crate) resolved_node_params: BTreeMap<String, BTreeMap<String, f64>>,
+    pub(crate) resolved_jitter_values: BTreeMap<String, f64>,
+    pub(crate) resolved_event_times_s: BTreeMap<String, f64>,
+    pub(crate) nodes: Vec<CompiledNode>,
+    pub(crate) param_bindings: Vec<CompiledParamBinding>,
+    pub(crate) macro_automations: Vec<CompiledMacroAutomation>,
+    pub(crate) param_automations: Vec<CompiledParamAutomation>,
+    pub(crate) initial_dynamic_params: Vec<(usize, usize, f64)>,
+    pub(crate) outputs: Vec<CompiledOutput>,
+    pub(crate) main_output_index: usize,
+}
+
 /// Prepared, zero-allocation audio/control DAG runtime with automatic PDC alignment.
 pub struct CompiledGraph {
     sample_rate: SampleRate,
     channels: ChannelCount,
     duration_s: f64,
+    effective_seed: u64,
     max_block_size: usize,
     total_pdc_latency: usize,
     sample_cursor: u64,
@@ -217,6 +241,8 @@ pub struct CompiledGraph {
 
     resolved_macros: BTreeMap<String, f64>,
     resolved_node_params: BTreeMap<String, BTreeMap<String, f64>>,
+    resolved_jitter_values: BTreeMap<String, f64>,
+    resolved_event_times_s: BTreeMap<String, f64>,
 
     nodes: Vec<CompiledNode>,
     param_bindings: Vec<CompiledParamBinding>,
@@ -260,52 +286,37 @@ impl CompiledGraph {
         compile_graph(patch, registry, options)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn from_parts(
-        sample_rate: SampleRate,
-        channels: ChannelCount,
-        duration_s: f64,
-        max_block_size: usize,
-        total_pdc_latency: usize,
-        macro_slots: BTreeMap<String, u16>,
-        macro_bounds: Vec<(f64, f64)>,
-        macro_values: Vec<f64>,
-        resolved_macros: BTreeMap<String, f64>,
-        resolved_node_params: BTreeMap<String, BTreeMap<String, f64>>,
-        nodes: Vec<CompiledNode>,
-        param_bindings: Vec<CompiledParamBinding>,
-        macro_automations: Vec<CompiledMacroAutomation>,
-        param_automations: Vec<CompiledParamAutomation>,
-        initial_dynamic_params: Vec<(usize, usize, f64)>,
-        outputs: Vec<CompiledOutput>,
-        main_output_index: usize,
-    ) -> Self {
-        let macro_count = macro_values.len();
+    pub(crate) fn from_parts(parts: CompiledGraphParts) -> Self {
+        let macro_count = parts.macro_values.len();
+        let initial_macro_values = parts.macro_values.clone();
         Self {
-            sample_rate,
-            channels,
-            duration_s,
-            max_block_size,
-            total_pdc_latency,
+            sample_rate: parts.sample_rate,
+            channels: parts.channels,
+            duration_s: parts.duration_s,
+            effective_seed: parts.effective_seed,
+            max_block_size: parts.max_block_size,
+            total_pdc_latency: parts.total_pdc_latency,
             sample_cursor: 0,
             last_block_frames: 0,
-            macro_slots,
-            macro_bounds,
-            initial_macro_values: macro_values.clone(),
-            macro_values,
+            macro_slots: parts.macro_slots,
+            macro_bounds: parts.macro_bounds,
+            initial_macro_values,
+            macro_values: parts.macro_values,
             macro_dirty: vec![false; macro_count],
-            resolved_macros,
-            resolved_node_params,
-            nodes,
-            param_bindings,
-            macro_automations,
-            param_automations,
-            initial_dynamic_params,
-            outputs,
-            main_output_index,
-            scratch_mono: AudioBuf::new(ChannelCount::Mono, max_block_size),
-            scratch_stereo: AudioBuf::new(ChannelCount::Stereo, max_block_size),
-            scratch_control: vec![0.0f64; max_block_size],
+            resolved_macros: parts.resolved_macros,
+            resolved_node_params: parts.resolved_node_params,
+            resolved_jitter_values: parts.resolved_jitter_values,
+            resolved_event_times_s: parts.resolved_event_times_s,
+            nodes: parts.nodes,
+            param_bindings: parts.param_bindings,
+            macro_automations: parts.macro_automations,
+            param_automations: parts.param_automations,
+            initial_dynamic_params: parts.initial_dynamic_params,
+            outputs: parts.outputs,
+            main_output_index: parts.main_output_index,
+            scratch_mono: AudioBuf::new(ChannelCount::Mono, parts.max_block_size),
+            scratch_stereo: AudioBuf::new(ChannelCount::Stereo, parts.max_block_size),
+            scratch_control: vec![0.0f64; parts.max_block_size],
         }
     }
 
@@ -380,6 +391,25 @@ impl CompiledGraph {
     /// Returns the initially resolved parameter values per node (after defaults, expressions, and optional jitter).
     pub fn resolved_node_params(&self) -> &BTreeMap<String, BTreeMap<String, f64>> {
         &self.resolved_node_params
+    }
+
+    /// Returns the final clamped values for every applied `variations.jitter` rule keyed by
+    /// canonical target path (empty when `apply_jitter == false` or no jitter rules exist).
+    pub fn resolved_jitter_values(&self) -> &BTreeMap<String, f64> {
+        &self.resolved_jitter_values
+    }
+
+    /// Returns the resolved trigger time (seconds) for every declared event keyed by `event.id`
+    /// (reflecting nominal `time_s` or clamped jittered `time_s` in `[0.0, duration_s]`).
+    pub fn resolved_event_times_s(&self) -> &BTreeMap<String, f64> {
+        &self.resolved_event_times_s
+    }
+
+    /// Returns the effective global seed used for both per-node PRNG and variation jitter streams
+    /// (`CompileOptions.seed_override.unwrap_or(patch.render.seed)`).
+    #[inline]
+    pub fn effective_seed(&self) -> u64 {
+        self.effective_seed
     }
 
     /// Looks up the compact slot index of a macro by name.

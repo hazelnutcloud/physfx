@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::mock_registry;
-use physfx_graph::{CompiledGraph, parse_patch_json};
+use physfx_graph::{
+    CompileOptions, CompiledGraph, JitterDistribution, JitterRule, VariationSpec, parse_patch_json,
+};
 
 struct CountingAllocator;
 
@@ -145,5 +147,53 @@ fn compiled_graph_process_block_performs_zero_heap_allocations() {
         }
         graph.reset();
         graph.process_block(64).unwrap();
+    });
+
+    // Also verify a variation-jittered graph (`apply_jitter: true` across macro, node param,
+    // and event targets) executes `process_block` and `reset` with ZERO heap allocations!
+    let mut jitter_patch = patch;
+    jitter_patch.variations = Some(VariationSpec {
+        jitter: vec![
+            JitterRule {
+                target: "macros.drive".to_string(),
+                distribution: JitterDistribution::Uniform,
+                range_pct: Some(0.1),
+                range_abs: None,
+            },
+            JitterRule {
+                target: "nodes.wet.params.gain".to_string(),
+                distribution: JitterDistribution::LogNormal,
+                range_pct: Some(0.08),
+                range_abs: None,
+            },
+            JitterRule {
+                target: "events.e2.time_s".to_string(),
+                distribution: JitterDistribution::NormalClamped,
+                range_pct: None,
+                range_abs: Some(0.001),
+            },
+        ],
+    });
+    let mut jitter_graph = CompiledGraph::compile_with_options(
+        &jitter_patch,
+        &reg,
+        &CompileOptions {
+            variation_index: 3,
+            apply_jitter: true,
+            seed_override: Some(7777),
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(jitter_graph.resolved_jitter_values().len(), 3);
+    assert_eq!(jitter_graph.effective_seed(), 7777);
+
+    assert_zero_allocs("jittered CompiledGraph::process_block hot path", || {
+        for _ in 0..16 {
+            jitter_graph.process_block(64).unwrap();
+            assert_eq!(jitter_graph.main_output().frames(), 64);
+        }
+        jitter_graph.reset();
+        jitter_graph.process_block(64).unwrap();
     });
 }
