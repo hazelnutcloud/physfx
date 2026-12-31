@@ -18,10 +18,11 @@ use serde_json::{Value, json};
 
 const PHASE3A_NODES: [&str; 3] = ["RotorBladeBank", "TurbineSpool", "MinnaertBubbleStream"];
 
-const ALL_BUILTIN_NODES: [&str; 22] = [
+const ALL_BUILTIN_NODES: [&str; 23] = [
     "FriedlanderBlast",
     "BallisticNWave",
     "FireballTurbulence",
+    "FirearmBlast",
     "ModalBank",
     "ContactExciter",
     "CoupledFrictionModal",
@@ -872,22 +873,22 @@ fn full_22_node_registry_schema_descriptor_and_param_id_parity() {
 
     let mut r_all = NodeRegistry::new();
     register_all_builtins(&mut r_all);
-    assert_eq!(r_all.len(), 22);
+    assert_eq!(r_all.len(), 23);
 
     let reg = default_registry();
-    assert_eq!(reg.len(), 22);
+    assert_eq!(reg.len(), 23);
 
     // Deterministic descriptor parity between all_node_descriptors() and default_registry().descriptors().
     let catalog_a = all_node_descriptors();
     let catalog_b = all_node_descriptors();
-    assert_eq!(catalog_a.len(), 22);
+    assert_eq!(catalog_a.len(), 23);
     let catalog_names_a: Vec<&str> = catalog_a.iter().map(|d| d.type_name).collect();
     let catalog_names_b: Vec<&str> = catalog_b.iter().map(|d| d.type_name).collect();
     assert_eq!(catalog_names_a, catalog_names_b);
 
     let reg_descs_a: Vec<&str> = reg.descriptors().iter().map(|d| d.type_name).collect();
     let reg_descs_b: Vec<&str> = reg.descriptors().iter().map(|d| d.type_name).collect();
-    assert_eq!(reg_descs_a.len(), 22);
+    assert_eq!(reg_descs_a.len(), 23);
     assert_eq!(reg_descs_a, reg_descs_b);
 
     let expected_set: BTreeSet<&str> = ALL_BUILTIN_NODES.into_iter().collect();
@@ -908,23 +909,23 @@ fn full_22_node_registry_schema_descriptor_and_param_id_parity() {
     assert_eq!(r_cfg["blade_radius_m"]["maximum"], 25.0);
     assert_eq!(r_cfg["blade_radius_m"]["default"], 5.5);
 
-    // Combined schemas cover all 22 nodes deterministically.
+    // Combined schemas cover all 23 nodes deterministically.
     let all_nodes = all_nodes_json_schema(&reg);
     assert_eq!(all_nodes, reg.all_nodes_json_schema());
     assert_eq!(
         all_nodes["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 22);
-    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 22);
-    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 23); // ExprString + 22 nodes
+    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 23);
+    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 23);
+    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 24); // ExprString + 23 nodes
 
     let bundle = full_schema_bundle(&reg);
     assert_eq!(
         bundle["$schema"],
         "https://json-schema.org/draft/2020-12/schema"
     );
-    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 22);
+    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 23);
 
     // Verify all 22 nodes have complete Draft 2020-12 schemas and matching runtime
     // `param_id` + `set_param_by_id` across every declared `ParamSpecMeta`.

@@ -195,7 +195,7 @@ fn peak_abs(samples: &[f32]) -> f64 {
 #[test]
 fn phase3a_descriptors_ports_param_meta_and_periodic_contracts() {
     let descs = physfx_physics::descriptors();
-    assert_eq!(descs.len(), 12);
+    assert_eq!(descs.len(), 13);
 
     let d_rot = descs[8];
     assert_eq!(d_rot.type_name, "RotorBladeBank");

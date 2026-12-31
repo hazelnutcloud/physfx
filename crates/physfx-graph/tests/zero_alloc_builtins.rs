@@ -191,6 +191,15 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
             "decay_alpha": 1.6
           }
         },
+        "firearm": {
+          "type": "FirearmBlast",
+          "config": { "caliber_mm": 5.56, "baffle_count": 7 },
+          "params": {
+            "barrel_length_m": "macros.barrel_length_m",
+            "muzzle_device": 2.0,
+            "azimuth_deg": 170.0
+          }
+        },
         "nwave": {
           "type": "BallisticNWave",
           "config": { "caliber_mm": 5.56, "projectile_length_mm": 23.0 },
@@ -399,6 +408,7 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
         { "from": "noise.out", "to": "filter.in", "gain_db": -6.0 },
         { "from": "filter.out", "to": "shaper.in" },
         { "from": "blast.out", "to": "air.in", "gain_db": 0.0 },
+        { "from": "firearm.out", "to": "air.in", "gain_db": 0.0 },
         { "from": "fireball.out", "to": "air.in", "gain_db": -3.0 },
         { "from": "modal.out", "to": "air.in", "gain_db": 0.0 },
         { "from": "friction.out", "to": "air.in", "gain_db": -3.0 },
@@ -420,6 +430,7 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
       "outputs": {
         "main": "master.out",
         "dry_blast": "blast.out",
+        "firearm_stem": "firearm.out",
         "shaped": "shaper.out",
         "tail": "space_outdoor.out",
         "bubbles": "bubbles.out",
@@ -428,15 +439,15 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     }"#;
 
     let reg = default_registry();
-    assert_eq!(reg.len(), 22);
+    assert_eq!(reg.len(), 23);
 
     let patch = parse_patch_json(json).unwrap();
-    // Verify the test patch genuinely exercises every single one of the 22 registered node types.
+    // Verify the test patch genuinely exercises every single one of the 23 registered node types.
     let used_types: BTreeSet<&str> = patch.nodes.values().map(|n| n.node_type.as_str()).collect();
     let reg_types: BTreeSet<&str> = reg.node_types().collect();
     assert_eq!(
         used_types, reg_types,
-        "zero-alloc graph must cover all 22 registered built-in node types"
+        "zero-alloc graph must cover all 23 registered built-in node types"
     );
 
     let mut graph = CompiledGraph::compile(&patch, &reg, &BTreeMap::new(), 0).unwrap();
@@ -463,9 +474,12 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
 
     let barrel_slot = graph.macro_slot("barrel_length_m").unwrap();
     let blast_node_idx = graph.node_index("blast").unwrap();
+    let firearm_node_idx = graph.node_index("firearm").unwrap();
     let exciter_node_idx = graph.node_index("exciter").unwrap();
     let master_sub_handle = graph.node_param_handle("master", "sub_punch_db").unwrap();
+    let firearm_dev_handle = graph.node_param_handle("firearm", "muzzle_device").unwrap();
     let dry_idx = graph.output_index("dry_blast").unwrap();
+    let firearm_stem_idx = graph.output_index("firearm_stem").unwrap();
     let shaped_idx = graph.output_index("shaped").unwrap();
     let tail_idx = graph.output_index("tail").unwrap();
     let bubbles_idx = graph.output_index("bubbles").unwrap();
@@ -474,11 +488,11 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let mut max_abs = 0.0f32;
     let mut bubbles_peak = 0.0f32;
     let mut engine_peak = 0.0f32;
+    let mut firearm_peak = 0.0f32;
     // 64 blocks * 64 frames = 4096 frames (~85.3 ms): saturates MinnaertBubbleStream voice
-    // stealing and runs 4x oversampled 8-cylinder PistonEngine1D through RPM ramp, hot-gas
-    // temperature sweep, throttle lift-off overrun pops, live event triggers, and direct
-    // NodeParamHandle updates with zero heap allocations.
-    assert_zero_allocs("all-22-builtins CompiledGraph::process_block", || {
+    // stealing and runs 4x oversampled 8-cylinder PistonEngine1D + FirearmBlast through sweeps,
+    // live event triggers, O2 purge (tag=1), and direct NodeParamHandle updates with zero allocs.
+    assert_zero_allocs("all-23-builtins CompiledGraph::process_block", || {
         let _ = graph.node_index("blast");
         let _ = graph.node_param_handle("master", "sub_punch_db");
         let _ = graph.macro_name(barrel_slot);
@@ -487,25 +501,41 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
         for block in 0..64 {
             if block == 8 {
                 graph.set_macro_by_slot(barrel_slot, 0.65).unwrap();
+                graph.trigger_event(firearm_node_idx, 4, 1.0, 0).unwrap();
+            }
+            if block == 10 {
+                graph.trigger_event(firearm_node_idx, 12, 0.0, 1).unwrap();
+                graph.set_node_param_by_handle(firearm_dev_handle, 1.0).unwrap();
             }
             if block == 12 {
                 graph.set_node_param_by_handle(master_sub_handle, 4.5).unwrap();
                 graph.trigger_event(blast_node_idx, 17, 0.8, 42).unwrap();
+                graph.trigger_event(firearm_node_idx, 18, 0.95, 0).unwrap();
                 graph.trigger_event(exciter_node_idx, 80, 0.9, 99).unwrap();
             }
             graph.process_block(64).unwrap();
             let main = graph.main_output();
             let dry = graph.output_by_index(dry_idx).unwrap();
+            let firearm_stem = graph.output_by_index(firearm_stem_idx).unwrap();
             let shaped = graph.output_by_index(shaped_idx).unwrap();
             let tail = graph.output_by_index(tail_idx).unwrap();
             let bubbles = graph.output_by_index(bubbles_idx).unwrap();
             let engine = graph.output_by_index(engine_idx).unwrap();
             assert_eq!(main.frames(), 64);
             assert_eq!(dry.frames(), 64);
+            assert_eq!(firearm_stem.frames(), 64);
             assert_eq!(shaped.frames(), 64);
             assert_eq!(tail.frames(), 64);
             assert_eq!(bubbles.frames(), 64);
             assert_eq!(engine.frames(), 64);
+            if let AudioSlice::Mono(fa) = firearm_stem {
+                for &s in fa {
+                    let a = s.abs();
+                    if a > firearm_peak {
+                        firearm_peak = a;
+                    }
+                }
+            }
             if let AudioSlice::Stereo(l, r) = main {
                 for (&sl, &sr) in l.iter().zip(r.iter()) {
                     let m = sl.abs().max(sr.abs());
@@ -545,5 +575,9 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     assert!(
         engine_peak > 0.1,
         "expected active 4x oversampled 8-cyl PistonEngine1D stem, peak={engine_peak}"
+    );
+    assert!(
+        firearm_peak > 10.0,
+        "expected active FirearmBlast PressurePa stem, peak={firearm_peak}"
     );
 }

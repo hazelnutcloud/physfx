@@ -34,6 +34,7 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "ContactExciter",
     "CoupledFrictionModal",
     "ElectricArc",
+    "FirearmBlast",
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
@@ -325,7 +326,7 @@ fn phase3a_schema_drift_22_node_catalog_and_per_node_queries() {
 
     let bundle: Value = serde_json::from_slice(&committed_bytes).expect("parse schema bundle");
     let bundle_nodes = bundle["nodes"].as_object().expect("bundle.nodes object");
-    assert_eq!(bundle_nodes.len(), 22, "expected 22 built-in nodes");
+    assert_eq!(bundle_nodes.len(), 23, "expected 23 built-in nodes");
     for &node in ALL_BUILTIN_NODES {
         assert!(
             bundle_nodes.contains_key(node),
@@ -333,12 +334,12 @@ fn phase3a_schema_drift_22_node_catalog_and_per_node_queries() {
         );
     }
 
-    // 2. `physfx schema --list --json` contains all 22 nodes.
+    // 2. `physfx schema --list --json` contains all 23 nodes.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list --json");
     let list_val = parse_stdout_json(&list_out, "schema --list --json");
     let entries = list_val.as_array().expect("schema --list array");
-    assert_eq!(entries.len(), 22, "expected 22 nodes in schema --list");
+    assert_eq!(entries.len(), 23, "expected 23 nodes in schema --list");
     let listed: Vec<&str> = entries
         .iter()
         .map(|e| e["type"].as_str().expect("type string"))

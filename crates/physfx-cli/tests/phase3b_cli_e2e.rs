@@ -23,7 +23,7 @@ use serde_json::Value;
 
 const PHYSFX_BIN: &str = env!("CARGO_BIN_EXE_physfx");
 
-const ALL_22_NODES: &[&str] = &[
+const ALL_23_NODES: &[&str] = &[
     "AcousticSpace",
     "AeolianWhoosh",
     "AtmosphericPropagation",
@@ -31,6 +31,7 @@ const ALL_22_NODES: &[&str] = &[
     "ContactExciter",
     "CoupledFrictionModal",
     "ElectricArc",
+    "FirearmBlast",
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
@@ -365,25 +366,25 @@ fn phase3b_schema_drift_22_node_catalog_and_piston_engine_schema() {
         "https://json-schema.org/draft/2020-12/schema"
     );
     let bundle_nodes = bundle["nodes"].as_object().expect("bundle.nodes object");
-    assert_eq!(bundle_nodes.len(), 22, "expected 22 built-in nodes");
-    for &node in ALL_22_NODES {
+    assert_eq!(bundle_nodes.len(), 23, "expected 23 built-in nodes");
+    for &node in ALL_23_NODES {
         assert!(
             bundle_nodes.contains_key(node),
             "committed schema bundle missing `{node}`"
         );
     }
 
-    // 2. `physfx schema --list --json` has all 22 built-in nodes.
+    // 2. `physfx schema --list --json` has all 23 built-in nodes.
     let list_out = run_cli(&["schema", "--list", "--json"]);
     assert_exit_code(&list_out, 0, "schema --list --json");
     let list_val = parse_stdout_json(&list_out, "schema --list --json");
     let entries = list_val.as_array().expect("schema --list array");
-    assert_eq!(entries.len(), 22, "expected 22 built-in nodes in --list");
+    assert_eq!(entries.len(), 23, "expected 23 built-in nodes in --list");
     let listed: Vec<&str> = entries
         .iter()
         .map(|e| e["type"].as_str().expect("entry type"))
         .collect();
-    for &node in ALL_22_NODES {
+    for &node in ALL_23_NODES {
         assert!(listed.contains(&node), "schema --list missing `{node}`");
     }
 
@@ -428,6 +429,40 @@ fn phase3b_schema_drift_22_node_catalog_and_piston_engine_schema() {
     let typo_val = parse_stdout_json(&typo_out, "schema --node PistonEngine1D typo");
     assert_eq!(typo_val["exit_code"], 3);
     assert_eq!(typo_val["suggestion"], "PistonEngine1D");
+
+    // 5. `physfx schema --node FirearmBlast --json` exposes exact 2 config keys and 11 params.
+    let fb_out = run_cli(&["schema", "--node", "FirearmBlast", "--json"]);
+    assert_exit_code(&fb_out, 0, "schema --node FirearmBlast");
+    let fb_schema = parse_stdout_json(&fb_out, "schema --node FirearmBlast");
+    assert_eq!(fb_schema["title"], "FirearmBlast");
+    let fb_cfg = fb_schema["properties"]["config"]["properties"]
+        .as_object()
+        .expect("FirearmBlast config.properties");
+    assert_eq!(fb_cfg.len(), 2);
+    assert!(fb_cfg.contains_key("caliber_mm"));
+    assert!(fb_cfg.contains_key("baffle_count"));
+    let fb_params = fb_schema["properties"]["params"]["properties"]
+        .as_object()
+        .expect("FirearmBlast params.properties");
+    assert_eq!(fb_params.len(), 11);
+    for key in [
+        "barrel_length_m",
+        "muzzle_pressure_mpa",
+        "muzzle_device",
+        "azimuth_deg",
+        "brake_port_redirect",
+        "suppressor_damping",
+        "frp_intensity",
+        "port_pop_mix",
+        "bore_resonance_mix",
+        "gas_turbulence",
+        "shot_variance",
+    ] {
+        assert!(
+            fb_params.contains_key(key),
+            "FirearmBlast params schema missing `{key}`"
+        );
+    }
 }
 
 // ============================================================================

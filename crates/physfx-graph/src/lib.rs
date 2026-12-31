@@ -18,7 +18,7 @@ use thiserror::Error;
 
 pub use automation::{AutomationTarget, CompiledAutomationLane, parse_automation_target};
 pub use builtins::{
-    PistonEngine1DFactory, register_all_builtins, register_phase1_builtins,
+    FirearmBlastFactory, PistonEngine1DFactory, register_all_builtins, register_phase1_builtins,
     register_phase2_builtins, register_phase3a_builtins, register_phase3b_builtins,
 };
 pub use compiler::{CompileOptions, compile_graph, compile_validated_graph};

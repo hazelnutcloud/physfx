@@ -4,7 +4,7 @@
 //! `physfx-physics`: Deterministic `#![no_std]` physical sound synthesis modules.
 //!
 //! Domain module layout (frozen for parallel Phase 1–3 implementation):
-//! - `blasts`: `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`
+//! - `blasts`: `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`, `FirearmBlast`
 //! - `engines`: `PistonEngine1D`, `RotorBladeBank`, `TurbineSpool`
 //! - `solids`: `ModalBank`, `ContactExciter`, `CoupledFrictionModal`
 //! - `fluids_wind_electric`: `AeolianWhoosh`, `ElectricArc`, `MinnaertBubbleStream`
@@ -132,7 +132,7 @@ impl ParamMeta {
     }
 }
 
-static DESCRIPTORS: [&NodeDescriptor; 12] = [
+static DESCRIPTORS: [&NodeDescriptor; 13] = [
     &blasts::FRIEDLANDER_BLAST_DESCRIPTOR,
     &solids::MODAL_BANK_DESCRIPTOR,
     &solids::CONTACT_EXCITER_DESCRIPTOR,
@@ -145,9 +145,10 @@ static DESCRIPTORS: [&NodeDescriptor; 12] = [
     &engines::TURBINE_SPOOL_DESCRIPTOR,
     &fluids_wind_electric::MINNAERT_BUBBLE_STREAM_DESCRIPTOR,
     &engines::PISTON_ENGINE_1D_DESCRIPTOR,
+    &blasts::FIREARM_BLAST_DESCRIPTOR,
 ];
 
-/// Returns static descriptors for all implemented Phase 1 + Phase 2 + Phase 3A + Phase 3B physics modules.
+/// Returns static descriptors for all implemented physics modules.
 pub fn descriptors() -> &'static [&'static NodeDescriptor] {
     &DESCRIPTORS
 }

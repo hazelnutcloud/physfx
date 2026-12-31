@@ -237,7 +237,7 @@ fn peak_abs(samples: &[f32]) -> f64 {
 #[test]
 fn phase3b_descriptor_ports_param_meta_periodic_and_latency_contracts() {
     let descs = physfx_physics::descriptors();
-    assert_eq!(descs.len(), 12);
+    assert_eq!(descs.len(), 13);
 
     let d = descs[11];
     assert_eq!(d.type_name, "PistonEngine1D");

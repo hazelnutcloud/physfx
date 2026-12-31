@@ -27,6 +27,7 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "ContactExciter",
     "CoupledFrictionModal",
     "ElectricArc",
+    "FirearmBlast",
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",

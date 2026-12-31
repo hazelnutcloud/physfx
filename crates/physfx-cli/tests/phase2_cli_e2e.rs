@@ -33,6 +33,7 @@ const ALL_BUILTIN_NODES: &[&str] = &[
     "ContactExciter",
     "CoupledFrictionModal",
     "ElectricArc",
+    "FirearmBlast",
     "FireballTurbulence",
     "FriedlanderBlast",
     "GameFeelMaster",
@@ -358,7 +359,7 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
     assert_eq!(
         bundle_nodes.len(),
         ALL_BUILTIN_NODES.len(),
-        "expected 22 built-in nodes in bundle"
+        "expected 23 built-in nodes in bundle"
     );
     for &node in ALL_BUILTIN_NODES {
         assert!(
@@ -375,7 +376,7 @@ fn phase2_schema_drift_18_node_catalog_and_per_node_queries() {
     assert_eq!(
         entries.len(),
         ALL_BUILTIN_NODES.len(),
-        "expected 22 nodes from schema --list"
+        "expected 23 nodes from schema --list"
     );
     let listed: Vec<&str> = entries
         .iter()

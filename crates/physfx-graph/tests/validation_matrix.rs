@@ -63,11 +63,12 @@ fn valid_patch_passes_and_default_registry_contains_phase1_builtins() {
     assert_eq!(validated.topo_order, vec!["src", "fx", "bus"]);
 
     let defaults = default_registry();
-    assert_eq!(defaults.len(), 22);
+    assert_eq!(defaults.len(), 23);
     for expected in [
         "FriedlanderBlast",
         "BallisticNWave",
         "FireballTurbulence",
+        "FirearmBlast",
         "ModalBank",
         "ContactExciter",
         "CoupledFrictionModal",
