@@ -9,6 +9,17 @@ description = "Sandboxed stdio MCP server exposing physfx tools to AI agents (Ph
 workspace = true
 
 [dependencies]
+base64.workspace = true
+physfx-analysis.workspace = true
 physfx-engine.workspace = true
+physfx-graph.workspace = true
+physfx-io.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+rmcp = { version = "3.17", default-features = false, features = ["server", "client", "macros", "transport-io", "transport-async-rw", "base64"] }

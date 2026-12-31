@@ -848,25 +848,22 @@ main = "master.out"
 }
 
 // ============================================================================
-// 6. Phase 4 Stub Returns Clean JSON Error
+// 6. MCP Startup Validation Returns Clean JSON Errors
 // ============================================================================
 
 #[test]
 fn deferred_phase_commands_and_flags_return_clean_json_errors() {
-    let tmp = TempDir::new("phase_stubs");
-    let dir_str = tmp.path().to_string_lossy().into_owned();
+    let tmp = TempDir::new("mcp_startup_guard");
+    let file_not_dir = tmp.child("not_a_dir.txt");
+    std::fs::write(&file_not_dir, b"file").expect("write file");
+    let file_str = file_not_dir.to_string_lossy().into_owned();
 
-    let cases: &[(&str, Vec<&str>)] =
-        &[("mcp stub", vec!["mcp", "--sandbox-dir", &dir_str, "--json"])];
-
-    for (label, args) in cases {
-        let out = run_cli(args);
-        assert_exit_code(&out, 1, label);
-        let val = parse_stdout_json(&out, label);
-        assert_eq!(val["status"], "error", "{label}: status");
-        assert_eq!(val["exit_code"], 1, "{label}: exit_code");
-        assert_eq!(val["code"], "not_implemented", "{label}: code");
-    }
+    let out = run_cli(&["mcp", "--sandbox-dir", &file_str, "--json"]);
+    assert_exit_code(&out, 6, "mcp --sandbox-dir file");
+    let val = parse_stdout_json(&out, "mcp --sandbox-dir file");
+    assert_eq!(val["status"], "error");
+    assert_eq!(val["exit_code"], 6);
+    assert_eq!(val["code"], "resource_limit_exceeded");
 }
 
 // ============================================================================

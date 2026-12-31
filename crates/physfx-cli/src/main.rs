@@ -3,7 +3,6 @@
 //! `physfx`: Deterministic, agent-first procedural physics audio CLI.
 
 mod io_patch;
-mod presets;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -12,6 +11,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{ArgAction, Parser, Subcommand};
 use physfx_analysis::TelemetryReport;
+use physfx_engine::presets;
 use physfx_engine::{
     AnalyzeFileRequest, BatchRequest, EngineError, ExitStatusCode, LoopRequest, LoopSweepConfig,
     OptimizeRequest, RenderRequest, ResourceLimits,
@@ -184,12 +184,24 @@ enum Command {
     },
     /// Start sandboxed stdio MCP server
     Mcp {
+        /// Directory confining all file writes (created if absent)
         #[arg(long)]
         sandbox_dir: PathBuf,
+        /// Optional additional read-only directory for patches and reference audio (repeatable)
+        #[arg(long = "allow-read-dir")]
+        allow_read_dir: Vec<PathBuf>,
+        /// Maximum allowed render/loop duration in seconds
         #[arg(long, default_value_t = 60.0)]
         max_duration_s: f64,
+        /// Maximum allowed sample rate in Hz
+        #[arg(long, default_value_t = 192_000)]
+        max_sample_rate: u32,
+        /// Maximum allowed batch variations or RTPC sweep combinations
         #[arg(long, default_value_t = 128)]
         max_batch: u32,
+        /// Maximum allowed CMA-ES optimization evaluations
+        #[arg(long, default_value_t = 1_000)]
+        max_optimize_budget: u32,
     },
 }
 
@@ -313,20 +325,23 @@ fn main() -> ExitCode {
         } => cmd_optimize(patch, reference, params, budget, seed, output, json_mode),
         Command::Mcp {
             sandbox_dir,
+            allow_read_dir,
             max_duration_s,
+            max_sample_rate,
             max_batch,
+            max_optimize_budget,
         } => {
-            let _cfg = physfx_mcp::McpServerConfig {
+            let cfg = physfx_mcp::McpServerConfig {
                 sandbox_dir,
+                allow_read_dirs: allow_read_dir,
                 limits: ResourceLimits {
                     max_duration_s,
+                    max_sample_rate,
                     max_batch_count: max_batch,
-                    ..ResourceLimits::default()
+                    max_optimize_budget,
                 },
             };
-            Err(CliError::Engine(EngineError::NotImplemented(
-                "MCP server is scheduled for Phase 4",
-            )))
+            physfx_mcp::run_stdio_blocking(cfg).map_err(CliError::Engine)
         }
     };
 
