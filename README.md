@@ -28,21 +28,23 @@ physfx/
 │   └── physfx-ffi/        # Real-time C99/C++11 ABI (`include/physfx.h`) and WebAssembly runtime bindings
 ├── presets/               # 14 canonical starter patches and physical material modal tables
 ├── schemas/               # Committed Draft 2020-12 JSON Schema (`patch.v2.schema.json`)
-├── web/                   # Zero-dependency WebAssembly + WebAudio AudioWorklet live DSP console demo
+├── web/                   # Interactive 3D Firearms Cockpit Demo (WebAssembly + AudioWorklet + Three.js CAD)
 └── physfx-technical-specification.md
 ```
 
-## Built-In DSP Modules (22 Nodes)
+## Built-In DSP Modules (23 Nodes)
 
 | Domain | Modules |
 | :--- | :--- |
-| **Blasts & Ballistics** | `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence` |
+| **Blasts & Ballistics** | `FriedlanderBlast`, `FirearmBlast`, `BallisticNWave`, `FireballTurbulence` |
 | **Engines & Rotors** | `PistonEngine1D`, `RotorBladeBank`, `TurbineSpool` |
 | **Solids & Contacts** | `ModalBank`, `ContactExciter`, `CoupledFrictionModal` |
 | **Fluids, Wind & Electrical** | `AeolianWhoosh`, `ElectricArc`, `MinnaertBubbleStream` |
 | **Environment & Space** | `AtmosphericPropagation`, `AcousticSpace`, `SpatialPanner` |
 | **Game-Feel Mastering** | `GameFeelMaster` |
 | **DSP Utilities** | `utility.Oscillator`, `utility.Noise`, `utility.Filter`, `utility.Envelope`, `utility.Waveshaper`, `utility.ControlMix` |
+
+`FirearmBlast` synthesizes geometry-derived firearm muzzle blasts in calibrated `PressurePa` (precursor air-column shock, Friedlander uncorking shock + propellant jet turbulence, cooling quarter-wave hot-gas barrel tube resonance, live-switchable Bare/A2, Muzzle Brake lateral concussion lobe, and multi-baffle Suppressor acoustics with stateful Cold-Bore O₂ First-Round Pop + ejection-port blowback). `BallisticNWave` supports 24 overlapping voices across both supersonic Whitham Mach-cone cracks (`mach_number > 1.0`) and zero-shock Doppler-swept subsonic aerodynamic passby whizzes (`0.30..=1.0`).
 
 ## Starter Presets (14 Patches + Material Tables)
 
@@ -162,12 +164,21 @@ Security and runtime guarantees:
 
 See [`crates/physfx-ffi/README.md`](crates/physfx-ffi/README.md) for C-ABI real-time contracts and `AudioWorkletProcessor` integration details.
 
-## Live WebAssembly Browser Demo
+## Interactive 3D Firearms Cockpit Demo (WebAssembly)
 
-The [`web/`](web/) directory contains a zero-dependency interactive DSP console running `physfx_ffi.wasm` directly inside a WebAudio `AudioWorkletProcessor` with all 14 presets, real-time RTPC macro and direct node-parameter sliders, polyphonic live event trigger pads, multi-stem audition, Freeplay manual RTPC mode, live oscilloscope + log-frequency Inferno spectrogram waterfall, live Patch JSON editing, and deterministic offline WAV export.
+The [`web/`](web/) directory contains a zero-sample, real-time procedural firearms simulator running `physfx_ffi.wasm` inside a WebAudio `AudioWorkletProcessor` paired with an interactive Three.js Tactical CAD 3D hologram (`web/firearms/m4a1/model.glb`, reproducibly built via Blender/Baku in [`web/firearms/m4a1/build_m4a1.js`](web/firearms/m4a1/build_m4a1.js)):
+
+- **Articulated 3D M4A1 5.56×45mm NATO Cockpit:** 5 camera presets (`3/4 TAC`, `SIDE`, `EJECTION PORT`, `MUZZLE`, `SHOOTER POV`), animated bolt carrier group, helical buffer spring, charging handle, ejection port cover, trigger, fire selector, bolt catch, swappable muzzle devices (`A2 Flash Hider`, `Muzzle Brake`, translucent 7-baffle `Suppressor`), muzzle flash/gas VFX, and physics-synced bouncing 5.56mm brass casings.
+- **Full Weapon Simulation & Mechanical Foley:** 4-position selector (`SAFE` / `SEMI` / `BURST` / `AUTO`), press-and-hold firing (`Space`), empty and tactical reloads (`R`), manual `RACK` (`C`), `BOLT REL`, and `MAG EJECT` foley, plus live peak dB SPL, oscilloscope, ballistic crack-to-blast `Δt`, and stateful suppressor O₂ Cold-Bore First-Round Pop (`PURGE`) telemetry.
+- **Live Acoustic Spaces & Ballistic Tuning (`T`):** Click-free dual-instance crossfading across 5 acoustic environments (`Indoor Range`, `Open Valley`, `Urban Canyon`, `Forest`, `Concrete Tunnel`) and 4 brass floor surfaces (`Concrete`, `Wood`, `Steel`, `Dirt`), plus zero-recompile live RTPC modulation for 3 listener perspectives (`Shooter POV`, `Bystander / Side`, `Downrange Flyby`), ammo loads (`M855`, `+P`, `Subsonic`), Mach velocity, barrel length (`10.3"`–`20.0"`), cyclic RPM, bolt/buffer mechanics, listener distance, RT60 scale, mic overload, cinematic sub-punch, 5-stem audition (`BLAST`, `MECH`, `CRACK`, `SHELLS`, `TAIL`), and shareable URL hash state.
+- **Data-Driven Arsenal Layout:** Driven by [`web/firearms/manifest.json`](web/firearms/manifest.json) and per-firearm `profile.json` + `patch-template.json` + `model.glb` bundles.
 
 ```bash
+# Build CLI (for patch template validation) and compile web/assets/physfx_ffi.wasm
+cargo build --release -p physfx-cli
 ./web/build.sh
+
+# Serve locally
 python3 -m http.server -d web 8080
 ```
 
@@ -189,9 +200,9 @@ PHYSFX_REQUIRE_WASM_TEST=1 cargo test --workspace --all-features
 Test coverage includes:
 
 - Determinism and golden checksum verification (including cross-ISA bit-identity between native x86_64 Rust, linked C99 binary, and Node.js `wasm32-unknown-unknown` execution)
-- Dedicated zero-allocation global-allocator guards across all 22 built-in nodes and all real-time C-ABI hot paths
+- Dedicated zero-allocation global-allocator guards across all 23 built-in nodes and all real-time C-ABI hot paths
 - 60-second passivity and stability tests for recursive resonators, friction-modal coupling, FDNs, and 1D waveguide engines
-- Physical acoustic invariant tests (Hopkinson-Cranz yield scaling, Mach-cone arrival lead, ISO 9613-1 air absorption, Strouhal scaling, Minnaert inverse-radius law)
+- Physical acoustic invariant tests (Hopkinson-Cranz yield scaling, FirearmBlast barrel/muzzle-device/suppressor FRP scaling, Mach-cone arrival lead & subsonic passby whiz, ISO 9613-1 air absorption, Strouhal scaling, Minnaert inverse-radius law)
 - Schema drift tests against committed `schemas/patch.v2.schema.json` and full Exit Code `0`–`6` matrix
 - In-process `rmcp` and piped `physfx mcp` subprocess E2E tests (sandbox confinement, symlink escape defense, PNG image attachments, progress notifications, cancellation)
 
