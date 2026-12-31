@@ -51,11 +51,11 @@
       "magIn": 650,
       "magSeat": 732,
       "boltRelease": 1120,
-      "boltHome": 1154,
+      "boltHome": 1162,
       "rackPull": 1120,
-      "rackHammerCock": 1180,
-      "rackRear": 1242,
-      "rackRelease": 1388,
+      "rackHammerCock": 1194,
+      "rackRear": 1228,
+      "rackRelease": 1384,
       "complete": 1690
     },
     "tacticalReloadMs": {
@@ -67,15 +67,15 @@
     },
     "rackBoltMs": {
       "pullStart": 0,
-      "hammerCock": 60,
-      "pullRear": 122,
-      "releaseForward": 268,
+      "hammerCock": 74,
+      "pullRear": 108,
+      "releaseForward": 264,
       "complete": 400
     },
     "boltReleaseMs": {
       "paddleSlap": 0,
-      "boltHome": 34,
-      "complete": 180
+      "boltHome": 42,
+      "complete": 190
     },
     "magEjectMs": {
       "magRelease": 0,
