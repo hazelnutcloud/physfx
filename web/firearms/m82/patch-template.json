@@ -129,16 +129,16 @@
       "min": 100,
       "max": 185,
       "unit": "dB SPL",
-      "description": "Base virtual microphone reference sensitivity in dB SPL (master offsets +7.5 dB for .50 BMG headroom)"
+      "description": "Base virtual microphone reference sensitivity in dB SPL (master offsets +12.5 dB for .50 BMG headroom)"
     },
     "mic_overload": {
-      "default": 0.55,
+      "default": 0.38,
       "min": 0,
       "max": 1,
       "description": "Asymmetric virtual microphone capsule soft-saturation intensity"
     },
     "cinematic_punch": {
-      "default": 0.72,
+      "default": 0.78,
       "min": 0,
       "max": 1,
       "description": "Game-feel transient attack and earth-shaking 34-72 Hz sub-harmonic chest punch blend"
@@ -232,8 +232,8 @@
         "suppressor_damping": "macros.suppressor_damping",
         "frp_intensity": "macros.frp_intensity",
         "port_pop_mix": 0.48,
-        "bore_resonance_mix": 0.72,
-        "gas_turbulence": 1.25,
+        "bore_resonance_mix": 0.76,
+        "gas_turbulence": 1.35,
         "shot_variance": 0.06
       }
     },
@@ -245,8 +245,8 @@
       },
       "params": {
         "distance_m": "macros.listener_distance_m",
-        "source_height_m": 1.35,
-        "listener_height_m": 1.5,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 200,
         "temp_c": 20,
         "humidity_pct": 50,
@@ -2882,8 +2882,8 @@
       },
       "params": {
         "distance_m": "macros.mech_distance_m",
-        "source_height_m": 1.35,
-        "listener_height_m": 1.5,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 200,
         "temp_c": 20,
         "humidity_pct": 50,
@@ -3144,13 +3144,13 @@
         "lookahead_ms": 2
       },
       "params": {
-        "mic_sensitivity_spl_db": "clamp(macros.mic_sensitivity_spl_db + 7.5, 100.0, 195.0)",
+        "mic_sensitivity_spl_db": "clamp(macros.mic_sensitivity_spl_db + 12.5, 100.0, 195.0)",
         "mic_overload": "macros.mic_overload",
-        "transient_attack": "0.50 * macros.cinematic_punch",
-        "sub_punch_db": "3.2 * macros.cinematic_punch",
-        "sub_start_hz": 72,
-        "sub_end_hz": 34,
-        "sub_decay_ms": 54,
+        "transient_attack": "0.68 * macros.cinematic_punch",
+        "sub_punch_db": "6.5 * macros.cinematic_punch",
+        "sub_start_hz": 88,
+        "sub_end_hz": 30,
+        "sub_decay_ms": 76,
         "true_peak_dbtp": -1
       }
     }
@@ -3269,17 +3269,17 @@
     {
       "from": "nwave.out",
       "to": "dry_pan.in",
-      "gain_db": 0.5
+      "gain_db": 5.5
     },
     {
       "from": "mech_air.out",
       "to": "dry_pan.in",
-      "gain_db": 10.5
+      "gain_db": 15.5
     },
     {
       "from": "shells_air.out",
       "to": "dry_pan.in",
-      "gain_db": 11.5
+      "gain_db": 16.5
     },
     {
       "from": "blast_air.out",
@@ -3289,7 +3289,7 @@
     {
       "from": "nwave.out",
       "to": "env_space.in",
-      "gain_db": -6.5
+      "gain_db": -1.5
     },
     {
       "from": "supersonic_refl.out",
@@ -3299,17 +3299,17 @@
     {
       "from": "refl_filter.out",
       "to": "env_space.in",
-      "gain_db": 26.0
+      "gain_db": 33.0
     },
     {
       "from": "mech_air.out",
       "to": "env_space.in",
-      "gain_db": -4.5
+      "gain_db": 0.5
     },
     {
       "from": "shells_air.out",
       "to": "env_space.in",
-      "gain_db": -2.0
+      "gain_db": 3.0
     },
     {
       "from": "dry_pan.out",
@@ -3319,7 +3319,7 @@
     {
       "from": "env_space.out",
       "to": "master.in",
-      "gain_db": -3.5
+      "gain_db": -2.2
     }
   ],
   "outputs": {

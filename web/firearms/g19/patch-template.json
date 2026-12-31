@@ -238,8 +238,8 @@
       },
       "params": {
         "distance_m": "macros.listener_distance_m",
-        "source_height_m": 1.5,
-        "listener_height_m": 1.6,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 35000,
         "temp_c": 20,
         "humidity_pct": 50,
@@ -2587,8 +2587,8 @@
       },
       "params": {
         "distance_m": "macros.mech_distance_m",
-        "source_height_m": 1.5,
-        "listener_height_m": 1.6,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 35000,
         "temp_c": 20,
         "humidity_pct": 50,

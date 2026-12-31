@@ -542,9 +542,17 @@ export function buildFirearmPatch(profile, patchTemplate, tuneState) {
   }
 
   // Update ground acoustic impedance per environment on AtmosphericPropagation buses.
+  // Disable mono specular ground-bounce comb tap on blast_air & mech_air (source & listener
+  // height = 0 preserves exact r1 = d, 1/r spreading, propagation delay, and ISO 9613-1 air
+  // absorption while avoiding the ~456 Hz pipe-ring comb artifact at Side/Bystander distances
+  // and indoor floor double-counting with AcousticSpace).
   for (const airNodeId of ["blast_air", "mech_air", "shells_air"]) {
     if (patchObj.nodes?.[airNodeId]?.params) {
       patchObj.nodes[airNodeId].params.ground_flow_resistivity = env.groundResistivity;
+      if (airNodeId === "blast_air" || airNodeId === "mech_air") {
+        patchObj.nodes[airNodeId].params.source_height_m = 0;
+        patchObj.nodes[airNodeId].params.listener_height_m = 0;
+      }
     }
   }
 

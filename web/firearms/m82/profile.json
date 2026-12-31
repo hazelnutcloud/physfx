@@ -202,7 +202,7 @@
     "floorSurface": "concrete",
     "distanceM": 0.75,
     "rt60Scale": 1.0,
-    "micOverload": 0.55,
-    "cinematicPunch": 0.72
+    "micOverload": 0.38,
+    "cinematicPunch": 0.78
   }
 }

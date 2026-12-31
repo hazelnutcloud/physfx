@@ -954,11 +954,12 @@ impl FirearmBlast {
         let is_suppressed = device_code == 2;
         match device_code {
             0 => {
-                // Bare / A2 flash hider
+                // Bare / A2 flash hider: Rankine-Hugoniot shock fronts stay razor-sharp across
+                // calibers (larger bores lengthen positive phase `t_pos`, not a mushy rise time).
                 voice.shock_peak_pa = base_peak_pa * dir_gain;
                 voice.precursor_peak_pa = voice.shock_peak_pa * 0.055;
                 voice.shock_rise_s = min_rise_s.max(clamp(
-                    38.0e-6 * pow(cal_ratio, 0.35) * pow(l_ratio, 0.25) * az_rise_mult,
+                    38.0e-6 * pow(cal_ratio, 0.05) * pow(l_ratio, 0.04) * az_rise_mult,
                     25.0e-6,
                     220.0e-6,
                 ));
@@ -966,16 +967,19 @@ impl FirearmBlast {
                 voice.shock_alpha = base_alpha;
             }
             1 => {
-                // Muzzle Brake: lateral/rearward concussion lobe + high-freq port-shear bark
+                // Muzzle Brake: lateral/rearward concussion lobe + high-freq port-shear bark.
+                // Swept tank/breacher brakes also project controlled rear-spill bite toward shooter.
                 let r_brk = self.params.brake_port_redirect;
                 let lobe = brake_lateral_lobe(abs_az);
+                let rear_spill = smoothstep(105.0, 175.0, abs_az);
+                let port_pres = (lobe + 0.20 * rear_spill).min(1.0);
                 voice.shock_peak_pa = base_peak_pa * dir_gain;
                 voice.precursor_peak_pa = voice.shock_peak_pa * 0.05;
                 voice.shock_rise_s = min_rise_s.max(clamp(
                     32.0e-6
-                        * pow(cal_ratio, 0.35)
-                        * pow(l_ratio, 0.20)
-                        * (1.0 - 0.20 * r_brk * lobe),
+                        * pow(cal_ratio, 0.06)
+                        * pow(l_ratio, 0.05)
+                        * (1.0 - 0.20 * r_brk * port_pres),
                     22.0e-6,
                     180.0e-6,
                 ));
@@ -983,19 +987,19 @@ impl FirearmBlast {
                 voice.shock_alpha = clamp(base_alpha * (1.0 + 0.14 * r_brk), 0.70, 5.0);
 
                 // Dual-chamber brake port micro-reflection & turbulent port shear burst.
-                voice.brake_refl_pa = voice.shock_peak_pa * (0.24 * r_brk * lobe);
+                voice.brake_refl_pa = voice.shock_peak_pa * (0.24 * r_brk * port_pres);
                 voice.brake_refl_delay_s = clamp(0.00011 * v_lead, 0.00008, 0.00018);
 
-                voice.brake_shear_pa = base_peak_pa * r_brk * (0.30 + 0.70 * lobe) * 0.36;
+                voice.brake_shear_pa = base_peak_pa * r_brk * (0.28 + 0.72 * port_pres) * 0.34;
                 voice.brake_shear_tau_s = clamp(0.0085 * pow(cal_ratio, 0.45), 0.005, 0.025);
                 let shear_fc = clamp(
-                    4400.0 * pow(cal_ratio, -0.30) * pow(l_ratio, -0.15) * v_f,
+                    4400.0 * pow(cal_ratio, -0.28) * pow(l_ratio, -0.10) * v_f,
                     1800.0,
                     (sr_f * 0.32).min(7800.0),
                 );
                 voice
                     .brake_shear_svf
-                    .set_params(SvfMode::BandPass, shear_fc, 1.35, 0.0, sample_rate);
+                    .set_params(SvfMode::BandPass, shear_fc, 1.15, 0.0, sample_rate);
             }
             _ => {
                 // Suppressor: multi-stage baffle cascade + stateful O2 First-Round Pop + port pop
@@ -1103,13 +1107,14 @@ impl FirearmBlast {
         }
 
         // Propellant jet turbulence scaled physically with caliber & barrel length.
-        // Larger caliber produces deeper low-end fireball rumble and lower jet shear frequencies;
-        // bandwidth-compensated band weights keep spectral balance physically monotonic with caliber.
+        // Larger caliber produces deeper low-end fireball rumble and lower jet shear frequencies
+        // (preserving monotonic spectral centroid shift with caliber) while retaining strong
+        // 1.8-9 kHz supersonic bark & crisp shock-front snap on big-bore calibers (12ga, .50 BMG).
         voice.gas_amp_pa = voice.shock_peak_pa * self.params.gas_turbulence * 0.36;
         let scale_ref = clamp(pow(base_t_pos_s / 0.0010, 0.55), 0.45, 8.0);
         let crack_fc = clamp(
-            3400.0 * pow(cal_ratio, -0.45) * pow(l_ratio, -0.18) * v_f,
-            620.0,
+            3400.0 * pow(cal_ratio, -0.18) * pow(l_ratio, -0.08) * v_f,
+            900.0,
             (sr_f * 0.25).min(5600.0),
         );
         let body_fc = clamp(
@@ -1119,10 +1124,10 @@ impl FirearmBlast {
         );
         let rumble_fc = clamp(155.0 * pow(cal_ratio, -0.35), 42.0, 260.0);
 
-        voice.crack_weight = clamp(0.74 * pow(cal_ratio, -0.25), 0.28, 1.15);
+        voice.crack_weight = clamp(0.74 * pow(cal_ratio, 0.45), 0.55, 1.55);
         voice.body_weight = clamp(0.92 * pow(cal_ratio, 0.08), 0.70, 1.35);
         voice.rumble_weight =
-            clamp(0.95 * pow(cal_ratio, 0.35) * pow(155.0 / rumble_fc, 0.5), 0.65, 2.8);
+            clamp(0.95 * pow(cal_ratio, 0.16) * pow(155.0 / rumble_fc, 0.25), 0.65, 1.85);
 
         voice
             .crack_svf
@@ -1136,21 +1141,28 @@ impl FirearmBlast {
 
         let snap_hi = sr_f * 0.36;
         let snap_fc = clamp(
-            9800.0 * pow(cal_ratio, -0.30) * v_f,
-            (4500.0_f64).min(snap_hi),
+            9800.0 * pow(cal_ratio, -0.42) * v_f,
+            (4200.0_f64).min(snap_hi),
             snap_hi,
         );
+        let snap_q = clamp(0.72 * pow(cal_ratio, -0.18), 0.48, 0.85);
         voice
             .snap_svf
-            .set_params(SvfMode::BandPass, snap_fc, 0.72, 0.0, sample_rate);
-        voice.snap_tau_s = clamp(0.0018 * scale_ref, 0.0010, 0.012);
-        let base_snap_weight = clamp(1.60 * pow(cal_ratio, -0.25), 0.45, 2.0);
+            .set_params(SvfMode::BandPass, snap_fc, snap_q, 0.0, sample_rate);
+        voice.snap_tau_s = clamp(
+            0.0018 * scale_ref * pow(cal_ratio.max(1.0), 0.25),
+            0.0010,
+            0.012,
+        );
+        let base_snap_weight = clamp(1.60 * pow(cal_ratio, 0.32), 0.90, 2.60);
         voice.snap_weight = match device_code {
             0 => base_snap_weight,
             1 => {
                 let r_brk = self.params.brake_port_redirect;
                 let lobe = brake_lateral_lobe(abs_az);
-                base_snap_weight * (1.0 + 0.30 * r_brk * lobe)
+                let rear_spill = smoothstep(105.0, 175.0, abs_az);
+                let port_pres = (lobe + 0.20 * rear_spill).min(1.0);
+                base_snap_weight * (1.0 + 0.20 * r_brk * port_pres)
             }
             _ => base_snap_weight * (1.0 - 0.90 * self.params.suppressor_damping),
         };

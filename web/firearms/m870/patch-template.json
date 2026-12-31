@@ -127,18 +127,18 @@
     "mic_sensitivity_spl_db": {
       "default": 156,
       "min": 100,
-      "max": 175,
+      "max": 185,
       "unit": "dB SPL",
-      "description": "Virtual microphone 0 dBFS reference sensitivity in dB SPL"
+      "description": "Base virtual microphone reference sensitivity in dB SPL (master offsets +7.5 dB for 12-gauge headroom)"
     },
     "mic_overload": {
-      "default": 0.45,
+      "default": 0.4,
       "min": 0,
       "max": 1,
       "description": "Asymmetric virtual microphone capsule soft-saturation intensity"
     },
     "cinematic_punch": {
-      "default": 0.65,
+      "default": 0.7,
       "min": 0,
       "max": 1,
       "description": "Game-feel transient attack and deep 12-gauge chest-thump sub-harmonic punch blend"
@@ -247,7 +247,7 @@
         "frp_intensity": "macros.frp_intensity",
         "port_pop_mix": 0,
         "bore_resonance_mix": 0.74,
-        "gas_turbulence": "1.02 - 0.58 * clamp(macros.muzzle_device - 1.0, 0.0, 1.0)",
+        "gas_turbulence": "1.18 - 0.70 * clamp(macros.muzzle_device - 1.0, 0.0, 1.0)",
         "shot_variance": 0.06
       }
     },
@@ -258,9 +258,9 @@
         "slope_db_oct": 12
       },
       "params": {
-        "cutoff_hz": 1150,
+        "cutoff_hz": 1450,
         "q": 0.7071,
-        "gain_db": "-8.5 * clamp(macros.muzzle_device - 1.0, 0.0, 1.0)"
+        "gain_db": "1.0 - 10.5 * clamp(macros.muzzle_device - 1.0, 0.0, 1.0)"
       }
     },
     "blast_air": {
@@ -271,8 +271,8 @@
       },
       "params": {
         "distance_m": "macros.listener_distance_m",
-        "source_height_m": 1.5,
-        "listener_height_m": 1.6,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 35000,
         "temp_c": 20,
         "humidity_pct": 50,
@@ -2908,8 +2908,8 @@
       },
       "params": {
         "distance_m": "macros.mech_distance_m",
-        "source_height_m": 1.5,
-        "listener_height_m": 1.6,
+        "source_height_m": 0,
+        "listener_height_m": 0,
         "ground_flow_resistivity": 35000,
         "temp_c": 20,
         "humidity_pct": 50,
@@ -3186,13 +3186,13 @@
         "lookahead_ms": 2
       },
       "params": {
-        "mic_sensitivity_spl_db": "macros.mic_sensitivity_spl_db",
+        "mic_sensitivity_spl_db": "clamp(macros.mic_sensitivity_spl_db + 7.5, 100.0, 195.0)",
         "mic_overload": "macros.mic_overload",
-        "transient_attack": "0.48 * macros.cinematic_punch",
-        "sub_punch_db": "3.2 * macros.cinematic_punch",
-        "sub_start_hz": 76,
+        "transient_attack": "0.62 * macros.cinematic_punch",
+        "sub_punch_db": "5.2 * macros.cinematic_punch",
+        "sub_start_hz": 86,
         "sub_end_hz": 36,
-        "sub_decay_ms": 48,
+        "sub_decay_ms": 58,
         "true_peak_dbtp": -1
       }
     }
@@ -3201,7 +3201,7 @@
     {
       "from": "blast.out",
       "to": "blast_salvo_tone.in",
-      "gain_db": -5
+      "gain_db": 0
     },
     {
       "from": "blast_salvo_tone.out",
@@ -3321,17 +3321,17 @@
     {
       "from": "nwave.out",
       "to": "dry_pan.in",
-      "gain_db": -4.5
+      "gain_db": 3.0
     },
     {
       "from": "mech_air.out",
       "to": "dry_pan.in",
-      "gain_db": 10
+      "gain_db": 17.5
     },
     {
       "from": "shells_air.out",
       "to": "dry_pan.in",
-      "gain_db": 12
+      "gain_db": 19.5
     },
     {
       "from": "blast_air.out",
@@ -3341,7 +3341,7 @@
     {
       "from": "nwave.out",
       "to": "env_space.in",
-      "gain_db": -11
+      "gain_db": -3.5
     },
     {
       "from": "supersonic_refl.out",
@@ -3351,17 +3351,17 @@
     {
       "from": "refl_filter.out",
       "to": "env_space.in",
-      "gain_db": 18
+      "gain_db": 25.5
     },
     {
       "from": "mech_air.out",
       "to": "env_space.in",
-      "gain_db": -5
+      "gain_db": 2.5
     },
     {
       "from": "shells_air.out",
       "to": "env_space.in",
-      "gain_db": -2
+      "gain_db": 5.5
     },
     {
       "from": "dry_pan.out",
@@ -3371,7 +3371,7 @@
     {
       "from": "env_space.out",
       "to": "master.in",
-      "gain_db": -4.5
+      "gain_db": -3.0
     }
   ],
   "outputs": {
