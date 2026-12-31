@@ -349,24 +349,27 @@ fn firearm_blast_precursor_shock_and_geometry_scaling() {
         peak_abs(&out_50) > peak_abs(&out_556) * 2.0,
         "larger caliber must produce significantly larger blast overpressure"
     );
-    let c_556 = spectral_centroid_hz(&out_556[32..4096], sr.as_f64(), 60.0, 4000.0, 200);
-    let c_50 = spectral_centroid_hz(&out_50[32..4096], sr.as_f64(), 60.0, 4000.0, 200);
+    // Measure over the active small-arms blast window (0..21 ms) rather than late tail silence.
+    let c_556 = spectral_centroid_hz(&out_556[32..1024], sr.as_f64(), 60.0, 4000.0, 200);
+    let c_50 = spectral_centroid_hz(&out_50[32..1024], sr.as_f64(), 60.0, 4000.0, 200);
     assert!(
         c_50 < c_556,
         "larger caliber must have deeper body (lower spectral centroid): .50={c_50:.1} Hz vs 5.56={c_556:.1} Hz"
     );
 
     // Nyquist anti-aliasing check:
-    // 1. Pure precursor + uncorking shock front stays strongly band-limited (< -50 dB at 22 kHz vs 200 Hz).
+    // 1. Pure precursor + uncorking shock front (2.2-sample / ~46 us C^2 Hann-integral ramp)
+    //    stays strongly band-limited (< -45 dB at 22 kHz vs 200 Hz).
     let mag_shock_low = dft_magnitude_at(&out, sr.as_f64(), 200.0);
     let mag_shock_nyq = dft_magnitude_at(&out, sr.as_f64(), 22_000.0);
     let shock_nyq_db = 20.0 * (mag_shock_nyq / mag_shock_low.max(1.0e-12)).log10();
     assert!(
-        shock_nyq_db < -50.0,
-        "expected strong shock-front Nyquist suppression (< -50 dB), got {shock_nyq_db:.1} dB"
+        shock_nyq_db < -45.0,
+        "expected strong shock-front Nyquist suppression (< -45 dB), got {shock_nyq_db:.1} dB"
     );
 
-    // 2. Full shot with supersonic gas turbulence & bore resonance stays clean near Nyquist (< -30 dB).
+    // 2. Full shot with supersonic gas turbulence, 8-16 kHz upper-snap & damped bore resonance
+    //    stays clean near Nyquist (< -30 dB at 22.5 kHz vs 600 Hz).
     let mag_body = dft_magnitude_at(&out_556[32..2048], sr.as_f64(), 600.0);
     let mag_nyq = dft_magnitude_at(&out_556[32..2048], sr.as_f64(), 22_500.0);
     let nyq_db = 20.0 * (mag_nyq / mag_body.max(1.0e-12)).log10();
@@ -428,9 +431,10 @@ fn firearm_blast_bore_length_pitch_scaling_and_cooling_chirp() {
     let bore_145 = isolate_bore(0.3683); // 14.5" M4A1
     let bore_200 = isolate_bore(0.5080); // 20.0" M16
 
-    // Measure dominant quarter-wave fundamental in the primary ringing window (2..22 ms post-trigger).
-    let win_start = 64 + 96;
-    let win_end = 64 + 1056;
+    // Measure dominant quarter-wave fundamental in the primary damped ringing window (0.5..10 ms
+    // post-trigger, matching the 5.5 ms cooling / 6.5 ms open-end decay time constants).
+    let win_start = 64 + 24;
+    let win_end = 64 + 480;
     let peak_103 = dominant_freq_hz(
         &bore_103[win_start..win_end],
         sr.as_f64(),
@@ -453,12 +457,12 @@ fn firearm_blast_bore_length_pitch_scaling_and_cooling_chirp() {
         300,
     );
     assert!(
-        peak_103 > peak_145 + 60.0 && peak_145 > peak_200 + 50.0,
+        peak_103 > peak_145 + 50.0 && peak_145 > peak_200 + 45.0,
         "expected bore quarter-wave pitch ordering 10.3\" > 14.5\" > 20.0\": got {peak_103:.1} Hz, {peak_145:.1} Hz, {peak_200:.1} Hz"
     );
 
-    // Verify smooth downward hot-gas cooling chirp on 14.5" barrel: early (1..9 ms) > late (16..34 ms).
-    let early_f = dominant_freq_hz(&bore_145[64 + 48..64 + 432], sr.as_f64(), 180.0, 850.0, 250);
+    // Verify smooth downward hot-gas cooling chirp on 14.5" barrel: early (0.5..5 ms) > late (16..34 ms).
+    let early_f = dominant_freq_hz(&bore_145[64 + 24..64 + 240], sr.as_f64(), 180.0, 850.0, 250);
     let late_f = dominant_freq_hz(
         &bore_145[64 + 768..64 + 1632],
         sr.as_f64(),
@@ -981,4 +985,152 @@ fn firearm_blast_determinism_reset_and_extreme_corners() {
             assert!(validate_block_finite(&out).is_ok());
         }
     }
+}
+
+// ============================================================================
+// 8. Small-Arms Acoustic Calibration: Rear-Ear SPL, Tight Jet Collapse & 8-16 kHz Snap
+// ============================================================================
+
+#[test]
+fn firearm_blast_calibrated_spl_tight_plume_and_upper_snap() {
+    let sr = SampleRate::HZ_48000;
+    let sr_f = sr.as_f64();
+    let pa_to_spl = |pa: f64| 20.0 * (pa.max(1.0e-12) / 20.0e-6).log10();
+
+    let render_m4 = |device: f64, az: f64, gas: f64, bore: f64, shots: usize| -> Vec<f32> {
+        let mut node = FirearmBlast::new(
+            FirearmBlastConfig::default(),
+            FirearmBlastParams {
+                barrel_length_m: 0.3683,
+                muzzle_pressure_mpa: 68.0,
+                muzzle_device: device,
+                azimuth_deg: az,
+                brake_port_redirect: 0.72,
+                suppressor_damping: 0.78,
+                frp_intensity: 0.75,
+                port_pop_mix: 0.60,
+                bore_resonance_mix: bore,
+                gas_turbulence: gas,
+                shot_variance: 0.0,
+            },
+        )
+        .unwrap();
+        node.prepare(&prep_ctx(sr, "m4_cal")).unwrap();
+        let mut pcm = Vec::new();
+        for _ in 0..shots {
+            pcm = render_tagged(&mut node, sr, 14_400, &[(64, 1.0, 0)]);
+        }
+        pcm
+    };
+
+    // 1. Calibrated physical SPL:
+    //    - On-axis downrange (0 deg @ 1 m): 168..=172 dB SPL
+    //    - Rear cardioid directivity (170 deg vs 0 deg): -12..=-10 dB
+    //    - Shooter POV (170 deg @ 0.75 m, r1 = hypot(0.75, 0.1)): 163..=166 dB SPL (~2,800..4,000 Pa)
+    let bare_0 = render_m4(0.0, 0.0, 0.92, 0.68, 1);
+    let bare_90 = render_m4(0.0, 90.0, 0.92, 0.68, 1);
+    let bare_170 = render_m4(0.0, 170.0, 0.92, 0.68, 1);
+    let brake_90 = render_m4(1.0, 90.0, 0.92, 0.68, 1);
+    let supp1_90 = render_m4(2.0, 90.0, 0.92, 0.68, 1);
+    let supp2_90 = render_m4(2.0, 90.0, 0.92, 0.68, 2);
+    let supp2_170 = render_m4(2.0, 170.0, 0.92, 0.68, 2);
+
+    let spl_0_1m = pa_to_spl(peak_abs(&bare_0));
+    assert!(
+        (168.0..=172.0).contains(&spl_0_1m),
+        "expected bare 0 deg @ 1 m in 168..=172 dB SPL, got {spl_0_1m:.2} dB SPL ({:.1} Pa)",
+        peak_abs(&bare_0)
+    );
+
+    let dir_170_db = 20.0 * (firearm_directivity(0, 170.0, 0.72) / firearm_directivity(0, 0.0, 0.72)).log10();
+    assert!(
+        (-12.0..=-10.0).contains(&dir_170_db),
+        "expected Beck/Rasmussen rear directivity at 170 deg in -12..=-10 dB, got {dir_170_db:.2} dB"
+    );
+
+    let ear_pa_075m = peak_abs(&bare_170) / (0.75_f64).hypot(0.1);
+    let ear_spl_075m = pa_to_spl(ear_pa_075m);
+    assert!(
+        (163.0..=166.0).contains(&ear_spl_075m) && (2800.0..=4000.0).contains(&ear_pa_075m),
+        "expected Shooter POV (170 deg @ 0.75 m) in 163..=166 dB SPL (2800..=4000 Pa), got {ear_spl_075m:.2} dB SPL ({ear_pa_075m:.1} Pa)"
+    );
+
+    let brake_boost_db = 20.0 * (peak_abs(&brake_90) / peak_abs(&bare_90)).log10();
+    assert!(
+        (4.5..=6.5).contains(&brake_boost_db),
+        "expected Muzzle Brake 90 deg lateral boost in +4.5..=+6.5 dB, got +{brake_boost_db:.2} dB"
+    );
+
+    let supp_atten_db = 20.0 * (peak_abs(&bare_90) / peak_abs(&supp2_90)).log10();
+    let frp_drop_db = 20.0 * (peak_abs(&supp1_90) / peak_abs(&supp2_90)).log10();
+    assert!(
+        (22.0..=32.0).contains(&supp_atten_db),
+        "expected Suppressor 90 deg steady-state attenuation in 22..=32 dB, got {supp_atten_db:.2} dB"
+    );
+    assert!(
+        (5.0..=8.0).contains(&frp_drop_db),
+        "expected Cold-Bore FRP shot #1 -> #2 drop in 5..=8 dB, got +{frp_drop_db:.2} dB"
+    );
+
+    // 2. Tight bare propellant jet collapse vs stretched pressurized suppressor bleed:
+    let bare_rms_0_5 = rms(&bare_170[64..64 + 240]);
+    let bare_rms_15_30 = rms(&bare_170[64 + 720..64 + 1440]);
+    let bare_rms_30_60 = rms(&bare_170[64 + 1440..64 + 2880]);
+    let bare_drop_15_30_db = 20.0 * (bare_rms_15_30 / bare_rms_0_5).log10();
+    let bare_drop_30_60_db = 20.0 * (bare_rms_30_60 / bare_rms_0_5).log10();
+    assert!(
+        bare_drop_15_30_db < -22.0 && bare_drop_30_60_db < -36.0,
+        "expected tight dry bare 5.56mm plume collapse (15-30ms={bare_drop_15_30_db:.1} dB, 30-60ms={bare_drop_30_60_db:.1} dB)"
+    );
+
+    let supp_rms_0_5 = rms(&supp2_170[64..64 + 240]);
+    let supp_rms_30_60 = rms(&supp2_170[64 + 1440..64 + 2880]);
+    let supp_drop_30_60_db = 20.0 * (supp_rms_30_60 / supp_rms_0_5).log10();
+    assert!(
+        supp_drop_30_60_db > bare_drop_30_60_db + 20.0,
+        "expected suppressor pressurized bleed tail to outlast tight bare plume (supp={supp_drop_30_60_db:.1} dB vs bare={bare_drop_30_60_db:.1} dB)"
+    );
+
+    // 3. Crisp 8-16 kHz upper-snap presence on bare/brake shots without Nyquist aliasing,
+    //    and heavy attenuation through suppressor baffles.
+    let rect_band_energy = |samples: &[f32], f0: f64, f1: f64| -> f64 {
+        let steps = 64usize;
+        let mut sum = 0.0f64;
+        for i in 0..=steps {
+            let f = f0 + (f1 - f0) * (i as f64) / (steps as f64);
+            let omega = TAU * f / sr_f;
+            let (mut re, mut im) = (0.0f64, 0.0f64);
+            for (n, &s) in samples.iter().enumerate() {
+                let p = omega * (n as f64);
+                re += (s as f64) * cos(p);
+                im -= (s as f64) * sin(p);
+            }
+            sum += re * re + im * im;
+        }
+        sum / ((steps + 1) as f64)
+    };
+
+    let bare_shock_only = render_m4(0.0, 0.0, 0.0, 0.0, 1);
+    let snap_bare = rect_band_energy(&bare_0[64..64 + 1024], 8000.0, 16000.0);
+    let snap_shock = rect_band_energy(&bare_shock_only[64..64 + 1024], 8000.0, 16000.0);
+    let snap_supp = rect_band_energy(&supp2_90[64..64 + 1024], 8000.0, 16000.0);
+    let nyq_bare = rect_band_energy(&bare_0[64..64 + 1024], 21_500.0, 23_500.0);
+    let mid_bare = rect_band_energy(&bare_0[64..64 + 1024], 250.0, 2000.0);
+
+    let snap_boost_db = 10.0 * (snap_bare / snap_shock.max(1.0e-12)).log10();
+    let snap_supp_atten_db = 10.0 * (snap_bare / snap_supp.max(1.0e-12)).log10();
+    let nyq_rolloff_db = 10.0 * (nyq_bare / mid_bare.max(1.0e-12)).log10();
+
+    assert!(
+        snap_boost_db > 6.0,
+        "expected crisp 8-16 kHz upper-snap presence over shock alone (> +6 dB), got +{snap_boost_db:.1} dB"
+    );
+    assert!(
+        snap_supp_atten_db > 25.0,
+        "expected suppressor baffles to heavily attenuate 8-16 kHz snap (> 25 dB), got {snap_supp_atten_db:.1} dB"
+    );
+    assert!(
+        nyq_rolloff_db < -30.0,
+        "expected 21.5-23.5 kHz band to remain cleanly anti-aliased (< -30 dB rel mid), got {nyq_rolloff_db:.1} dB"
+    );
 }

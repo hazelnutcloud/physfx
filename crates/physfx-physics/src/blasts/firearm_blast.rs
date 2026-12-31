@@ -53,8 +53,9 @@ pub const MAX_BAFFLE_COUNT: usize = 12;
 pub const MIN_CALIBER_MM: f64 = 2.0;
 pub const MAX_CALIBER_MM: f64 = 50.0;
 
-/// Minimum shock rise duration in samples for Nyquist-safe $C^2$ Hann-integral band-limiting.
-const MIN_RISE_SAMPLES: f64 = 4.0;
+/// Minimum shock rise duration in samples for Nyquist-safe $C^2$ Hann-integral band-limiting
+/// (~46 us at 48 kHz: crisp small-arms shock front with strong Nyquist suppression).
+const MIN_RISE_SAMPLES: f64 = 2.2;
 
 /// Exponential cutoff beyond which blast/envelope tails drop below `-240 dB`.
 const DECAY_CUTOFF_EXP: f64 = 28.0;
@@ -72,9 +73,16 @@ const O2_RECOVERY_TAU_S: f64 = 15.0;
 const REF_CALIBER_MM: f64 = 5.56;
 const REF_BARREL_M: f64 = 0.368;
 const REF_PRESSURE_MPA: f64 = 68.0;
-/// Reference bare on-axis 1.0 m peak uncorking overpressure (~180.8 dB SPL at 1 m on-axis,
-/// ~173 dB at 1 m 90° side, ~168 dB at 1 m 170° rear).
-const BASE_ON_AXIS_1M_PA: f64 = 22_000.0;
+/// Reference bare on-axis 1.0 m peak uncorking overpressure (~171.9 dB SPL at 1 m on-axis,
+/// ~168.1 dB at 1 m 90° side, ~161.4 dB at 1 m 170° rear -> ~163.8 dB / ~3,100 Pa at 0.75 m ear).
+const BASE_ON_AXIS_1M_PA: f64 = 7_850.0;
+
+/// Forward cardioid directivity asymmetry parameter calibrated to Beck/Rasmussen rifle muzzle
+/// curves (`-3.8 dB` at `90°`, `-10.3 dB` at `170°`, `-10.5 dB` at `180°`).
+const BARE_DIRECTIVITY_KAPPA: f64 = 0.54;
+
+/// Open-end damped quarter-wave bore mode quality factors (`n = 1, 2, 3`).
+const BORE_MODE_QS: [f64; 3] = [2.6, 2.2, 1.8];
 
 fn default_caliber_mm() -> f64 {
     5.56
@@ -333,14 +341,14 @@ pub fn bore_fundamental_hz(barrel_length_m: f64, caliber_mm: f64, gas_speed_mps:
 }
 
 /// Evaluates the directional muzzle blast radiation gain for the selected muzzle device:
-/// - `0` (Bare/A2): forward cardioid peaking at `0°`, `-3.6 dB` at `90°`, `-10 dB` at `180°`.
+/// - `0` (Bare/A2): forward cardioid peaking at `0°`, `-3.8 dB` at `90°`, `-10.3 dB` at `170°`, `-10.5 dB` at `180°`.
 /// - `1` (Muzzle Brake): reshaped lateral/rearward concussion lobe peaking around `±90°–125°`.
 /// - `2` (Suppressor): nearly omnidirectional low-Mach subsonic/transonic gas radiation.
 #[inline]
 pub fn firearm_directivity(device_code: u8, azimuth_deg: f64, brake_port_redirect: f64) -> f64 {
     let rad = azimuth_deg * (PI / 180.0);
     let abs_az = fabs(azimuth_deg);
-    let d_bare = (1.0 + 0.52 * cos(rad)) / 1.52;
+    let d_bare = (1.0 + BARE_DIRECTIVITY_KAPPA * cos(rad)) / (1.0 + BARE_DIRECTIVITY_KAPPA);
     match device_code {
         0 => d_bare,
         1 => {
@@ -415,18 +423,22 @@ struct FirearmVoice {
     shock_t_pos_s: f64,
     shock_alpha: f64,
 
-    // Supersonic propellant jet turbulence (3 ZDF SVF bands)
+    // Supersonic propellant jet turbulence (3 ZDF SVF bands + ultra-short upper-snap presence band)
     gas_amp_pa: f64,
     crack_weight: f64,
     body_weight: f64,
     rumble_weight: f64,
+    snap_weight: f64,
     crack_tau_s: f64,
     body_tau_s: f64,
     rumble_tau_s: f64,
+    snap_tau_s: f64,
     crack_svf: ZdfSvf,
     body_svf: ZdfSvf,
     rumble_svf: ZdfSvf,
+    snap_svf: ZdfSvf,
     plume_lp: f64,
+    snap_lp: f64,
     plume_lp_coeff: f64,
 
     // (c) Cooling hot-gas quarter-wave barrel tube resonator (n = 1, 2, 3 odd modes)
@@ -495,21 +507,25 @@ impl FirearmVoice {
             crack_weight: 0.74,
             body_weight: 0.92,
             rumble_weight: 0.95,
-            crack_tau_s: 0.012,
-            body_tau_s: 0.032,
-            rumble_tau_s: 0.075,
+            snap_weight: 0.95,
+            crack_tau_s: 0.0028,
+            body_tau_s: 0.0085,
+            rumble_tau_s: 0.019,
+            snap_tau_s: 0.0018,
             crack_svf: ZdfSvf::new(),
             body_svf: ZdfSvf::new(),
             rumble_svf: ZdfSvf::new(),
+            snap_svf: ZdfSvf::new(),
             plume_lp: 0.0,
+            snap_lp: 0.0,
             plume_lp_coeff: 0.5,
             bore_amp_pa: 0.0,
             bore_length_m: REF_BARREL_M,
             caliber_mm: REF_CALIBER_MM,
             bore_c_hot: 800.0,
             bore_c_cool: 355.0,
-            bore_cool_tau_s: 0.016,
-            bore_env_tau_s: 0.024,
+            bore_cool_tau_s: 0.0055,
+            bore_env_tau_s: 0.0065,
             bore_svf: [ZdfSvf::new(), ZdfSvf::new(), ZdfSvf::new()],
             bore_update_ctr: 0,
             brake_shear_pa: 0.0,
@@ -584,8 +600,11 @@ impl FirearmVoice {
                 let w1 = rng.next_bipolar_f64();
                 let w2 = rng.next_bipolar_f64();
                 let w3 = rng.next_bipolar_f64();
+                let w4 = rng.next_bipolar_f64();
                 self.plume_lp =
                     flush_denormal_f64(self.plume_lp + self.plume_lp_coeff * (w1 - self.plume_lp));
+                self.snap_lp =
+                    flush_denormal_f64(self.snap_lp + self.plume_lp_coeff * (w4 - self.snap_lp));
 
                 let crack_s = self.crack_svf.process_sample(self.plume_lp) * e_crack;
                 let body_s = self.body_svf.process_sample(w2) * e_body;
@@ -595,7 +614,18 @@ impl FirearmVoice {
                     + self.body_weight * body_s
                     + self.rumble_weight * rumble_s;
                 let shaped = tanh(1.65 * raw_plume) / 1.45;
-                gas = flush_denormal_f64(self.gas_amp_pa * shaped);
+
+                // Crisp 8-16 kHz upper-snap presence band summed linearly post-tanh so high-frequency
+                // bite stays free of nonlinear intermodulation and Nyquist foldover.
+                let snap_s = if self.snap_weight > 1.0e-9 && td_gas / self.snap_tau_s < 14.0 {
+                    let snap_onset = 1.0 - exp(-td_gas / 0.00012);
+                    let e_snap = snap_onset * exp(-td_gas / self.snap_tau_s);
+                    self.snap_weight * self.snap_svf.process_sample(self.snap_lp) * e_snap
+                } else {
+                    0.0
+                };
+
+                gas = flush_denormal_f64(self.gas_amp_pa * (shaped + snap_s));
             }
         } else if self.gas_amp_pa > 1.0e-9 && td_gas < 0.0 {
             gas_alive = true;
@@ -614,8 +644,7 @@ impl FirearmVoice {
                         + (self.bore_c_hot - self.bore_c_cool) * exp(-t_main / self.bore_cool_tau_s);
                     let f1 = bore_fundamental_hz(self.bore_length_m, self.caliber_mm, c_gas);
                     let sr_max = sample_rate.as_f64() * 0.42;
-                    let qs = [9.0, 7.0, 5.5];
-                    for (idx, q) in qs.iter().enumerate() {
+                    for (idx, q) in BORE_MODE_QS.iter().enumerate() {
                         let harm = (2 * idx + 1) as f64;
                         let fc = clamp(f1 * harm, 40.0, sr_max);
                         self.bore_svf[idx].set_params(SvfMode::BandPass, fc, *q, 0.0, sample_rate);
@@ -1076,7 +1105,7 @@ impl FirearmBlast {
         // Propellant jet turbulence scaled physically with caliber & barrel length.
         // Larger caliber produces deeper low-end fireball rumble and lower jet shear frequencies;
         // bandwidth-compensated band weights keep spectral balance physically monotonic with caliber.
-        voice.gas_amp_pa = voice.shock_peak_pa * self.params.gas_turbulence;
+        voice.gas_amp_pa = voice.shock_peak_pa * self.params.gas_turbulence * 0.36;
         let scale_ref = clamp(pow(base_t_pos_s / 0.0010, 0.55), 0.45, 8.0);
         let crack_fc = clamp(
             3400.0 * pow(cal_ratio, -0.45) * pow(l_ratio, -0.18) * v_f,
@@ -1105,15 +1134,37 @@ impl FirearmBlast {
             .rumble_svf
             .set_params(SvfMode::LowPass, rumble_fc, 0.75, 0.0, sample_rate);
 
-        voice.crack_tau_s = clamp(0.010 * scale_ref, 0.005, 0.085);
-        voice.body_tau_s = clamp(0.028 * scale_ref, 0.014, 0.210);
-        voice.rumble_tau_s = clamp(0.068 * scale_ref, 0.032, 0.420);
+        let snap_hi = sr_f * 0.36;
+        let snap_fc = clamp(
+            9800.0 * pow(cal_ratio, -0.30) * v_f,
+            (4500.0_f64).min(snap_hi),
+            snap_hi,
+        );
+        voice
+            .snap_svf
+            .set_params(SvfMode::BandPass, snap_fc, 0.72, 0.0, sample_rate);
+        voice.snap_tau_s = clamp(0.0018 * scale_ref, 0.0010, 0.012);
+        let base_snap_weight = clamp(1.60 * pow(cal_ratio, -0.25), 0.45, 2.0);
+        voice.snap_weight = match device_code {
+            0 => base_snap_weight,
+            1 => {
+                let r_brk = self.params.brake_port_redirect;
+                let lobe = brake_lateral_lobe(abs_az);
+                base_snap_weight * (1.0 + 0.30 * r_brk * lobe)
+            }
+            _ => base_snap_weight * (1.0 - 0.90 * self.params.suppressor_damping),
+        };
 
-        let pre_lp_fc = clamp(9500.0, 2000.0, sr_f * 0.26);
+        voice.crack_tau_s = clamp(0.0028 * scale_ref, 0.0018, 0.032);
+        voice.body_tau_s = clamp(0.0085 * scale_ref, 0.0045, 0.085);
+        voice.rumble_tau_s = clamp(0.019 * scale_ref, 0.009, 0.160);
+
+        let pre_lp_hi = sr_f * 0.38;
+        let pre_lp_fc = clamp(17_000.0, (4000.0_f64).min(pre_lp_hi), pre_lp_hi);
         voice.plume_lp_coeff = 1.0 - exp(-TAU * pre_lp_fc * dt);
 
-        // (c) Cooling hot-gas quarter-wave barrel tube resonator.
-        voice.bore_amp_pa = voice.shock_peak_pa * self.params.bore_resonance_mix * 0.34;
+        // (c) Cooling hot-gas quarter-wave barrel tube resonator (damped open-end radiation loss).
+        voice.bore_amp_pa = voice.shock_peak_pa * self.params.bore_resonance_mix * 0.13;
         voice.bore_c_hot = clamp(
             720.0 + 80.0 * pow(p_eff_mpa / REF_PRESSURE_MPA, 0.25),
             680.0,
@@ -1121,19 +1172,18 @@ impl FirearmBlast {
         ) * v_f;
         voice.bore_c_cool = 355.0;
         voice.bore_cool_tau_s = clamp(
-            0.016 * pow(l_ratio, 0.70) * if is_suppressed { 1.45 } else { 1.0 },
-            0.008,
-            0.060,
+            0.0055 * pow(l_ratio, 0.70) * if is_suppressed { 1.45 } else { 1.0 },
+            0.003,
+            0.025,
         );
         voice.bore_env_tau_s = clamp(
-            0.024 * pow(l_ratio, 0.55) * pow(cal_ratio, 0.25),
-            0.012,
-            0.085,
+            0.0065 * pow(l_ratio, 0.55) * pow(cal_ratio, 0.25),
+            0.0035,
+            0.030,
         );
         let f1_init = bore_fundamental_hz(barrel_m, caliber_mm, voice.bore_c_hot);
         let sr_max = sr_f * 0.42;
-        let qs = [9.0, 7.0, 5.5];
-        for (idx, q) in qs.iter().enumerate() {
+        for (idx, q) in BORE_MODE_QS.iter().enumerate() {
             let harm = (2 * idx + 1) as f64;
             let fc = clamp(f1_init * harm, 40.0, sr_max);
             voice.bore_svf[idx].set_params(SvfMode::BandPass, fc, *q, 0.0, sample_rate);
