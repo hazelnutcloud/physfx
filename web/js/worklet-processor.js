@@ -23,7 +23,9 @@ import {
   clampNumber,
   computeBallisticTelemetry,
   computeLiveMacroValues,
+  getFireModes,
   getFloorSurfaceById,
+  getRpmBounds,
 } from "./patch-builder.js";
 
 const MAX_PENDING_EVENTS = 1024;
@@ -68,6 +70,11 @@ const ACTION_RACK_REAR = 6;
 const ACTION_RACK_FORWARD = 7;
 const ACTION_BOLT_REL_HOME = 8;
 const ACTION_MAG_EJECT_TOGGLE = 9;
+const ACTION_PUMP_REAR = 10;
+const ACTION_PUMP_FORWARD = 11;
+const ACTION_PUMP_SHELL_IN = 12;
+const ACTION_ROTARY_BOX_OUT = 13;
+const ACTION_ROTARY_BOX_IN = 14;
 
 // Priority tiers for pool eviction (higher = never evict before lower).
 const PRIO_BRASS = 1;
@@ -157,13 +164,37 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     this.sampleClock = 0;
     this.rngState = 0x556041a1 >>> 0;
 
-    // Full 30+1 M4A1 fire-control & suppressor O2 state machine.
+    // Multi-firearm profile & action archetype state (default M4A1 30+1 closed_bolt_auto).
+    this.weaponId = "m4a1";
+    this.actionType = "closed_bolt_auto";
+    this.validFireModes = ["safe", "semi", "burst", "auto"];
+    this.hasBoltLockOpen = true;
+    this.hasBufferTwang = true;
+    this.rpmMin = 600;
+    this.rpmMax = 1050;
+    this.pumpCfg = {
+      shellLoadIntervalMs: 410,
+      pumpBackMs: 110,
+      pumpForwardMs: 245,
+      pumpCompleteMs: 365,
+    };
+    this.rotaryCfg = {
+      spinUpMs: 420,
+      coastDownMs: 1150,
+      lowRpm: 2000,
+      highRpm: 4000,
+      barrels: 6,
+    };
+
     this.magCapacity = 30;
+    this.chamberCapacity = 1;
     this.magRounds = 30;
     this.chambered = true;
     this.magInserted = true;
     this.boltLockedOpen = false;
     this.dustCoverOpen = false;
+    this.spentInChamber = false;
+    this.needsPump = false;
     this.fireMode = "semi";
     this.triggerHeld = false;
     this.burstRemaining = 0;
@@ -173,8 +204,21 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     this.shotCounter = 0;
     this.casingIdCounter = 0;
 
+    // Pump-action shell-by-shell tube reload state (M870).
+    this.pumpReloadActive = false;
+    this.pumpReloadNeedsFinalPump = false;
+    this.nextShellLoadSample = 0;
+
+    // Rotary electric minigun motor & rain-throttle state (M134).
+    this.motorNorm = 0.0;
+    this.motorGatedOn = false;
+    this.motorSpinTestEndSample = 0;
+    this.nextCamTickSample = 0;
+    this.lastBrassAudioSample = -1000000;
+    this.rotaryShotMod = 0;
+
     // Cached peak SPL ceiling for realistic meter calibration under brickwall limiting.
-    this.cachedTelemetryPeakSpl = computeBallisticTelemetry(this.tuneState).estimatedPeakSplDb;
+    this.cachedTelemetryPeakSpl = computeBallisticTelemetry(this.tuneState, this.profile).estimatedPeakSplDb;
 
     // Rolling ~20 Hz telemetry accumulators.
     this.blocksSinceTelemetry = 0;
@@ -210,26 +254,187 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
 
   getKinematics() {
     const k = this.profile?.kinematics;
+    let def;
+    if (this.actionType === "pistol_striker") {
+      def = {
+        hammerFallMs: 1.8,
+        boltUnlockMs: 4.5,
+        boltRearBottomMs: 18.0,
+        bufferTwangDelayMs: 19.0,
+        brassEjectDelayMs: 22.0,
+        boltLockOpenMs: 28.0,
+        boltLockupMs: 40.0,
+      };
+    } else if (this.actionType === "short_recoil_heavy") {
+      def = {
+        hammerFallMs: 3.0,
+        boltUnlockMs: 16.0,
+        boltRearBottomMs: 66.0,
+        bufferTwangDelayMs: 68.0,
+        brassEjectDelayMs: 74.0,
+        boltLockOpenMs: 96.0,
+        boltLockupMs: 130.0,
+      };
+    } else {
+      def = {
+        hammerFallMs: 2.2,
+        boltUnlockMs: 8.5,
+        boltRearBottomMs: 36.0,
+        bufferTwangDelayMs: 37.5,
+        brassEjectDelayMs: 42.0,
+        boltLockOpenMs: 54.0,
+        boltLockupMs: 68.0,
+      };
+    }
     return {
-      hammerFallMs: k?.hammerFallMs ?? 2.2,
-      boltUnlockMs: k?.boltUnlockMs ?? 8.5,
-      boltRearBottomMs: k?.boltRearBottomMs ?? 36.0,
-      bufferTwangDelayMs: k?.bufferTwangDelayMs ?? 37.5,
-      brassEjectDelayMs: k?.brassEjectDelayMs ?? 42.0,
-      boltLockOpenMs: k?.boltLockOpenMs ?? 54.0,
-      boltLockupMs: k?.boltLockupMs ?? 68.0,
+      hammerFallMs: k?.hammerFallMs ?? def.hammerFallMs,
+      boltUnlockMs: k?.boltUnlockMs ?? def.boltUnlockMs,
+      boltRearBottomMs: k?.boltRearBottomMs ?? def.boltRearBottomMs,
+      bufferTwangDelayMs: k?.bufferTwangDelayMs ?? def.bufferTwangDelayMs,
+      brassEjectDelayMs: k?.brassEjectDelayMs ?? def.brassEjectDelayMs,
+      boltLockOpenMs: k?.boltLockOpenMs ?? def.boltLockOpenMs,
+      boltLockupMs: k?.boltLockupMs ?? def.boltLockupMs,
     };
+  }
+
+  getEffectiveTwang() {
+    if (!this.hasBufferTwang) return 0.0;
+    return clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
+  }
+
+  getActiveRotaryRpm() {
+    const fallback =
+      this.fireMode === "high" ? this.rotaryCfg.highRpm : this.rotaryCfg.lowRpm;
+    return clampNumber(this.tuneState.rpm, this.rpmMin, this.rpmMax, fallback);
+  }
+
+  getBarrelSpinRpm() {
+    if (this.actionType !== "rotary_electric") return 0.0;
+    const barrels = Math.max(1, this.rotaryCfg.barrels || 6);
+    return (this.motorNorm * this.getActiveRotaryRpm()) / barrels;
   }
 
   syncProfileCache(profile) {
     if (!profile || typeof profile !== "object") return;
     this.profile = profile;
-    this.magCapacity = profile.magCapacity ?? 30;
+    this.actionType = profile.actionType || "closed_bolt_auto";
+    this.magCapacity = Number.isFinite(Number(profile.magCapacity))
+      ? Math.max(1, Math.round(Number(profile.magCapacity)))
+      : 30;
+    this.chamberCapacity = Number.isFinite(Number(profile.chamberCapacity))
+      ? Math.max(0, Math.round(Number(profile.chamberCapacity)))
+      : this.actionType === "rotary_electric"
+        ? 0
+        : 1;
+    this.validFireModes = getFireModes(profile);
+    this.hasBoltLockOpen =
+      profile.hasBoltLockOpen !== undefined
+        ? Boolean(profile.hasBoltLockOpen)
+        : this.actionType !== "pump_action" && this.actionType !== "rotary_electric";
+    this.hasBufferTwang =
+      profile.hasBufferTwang !== undefined
+        ? Boolean(profile.hasBufferTwang)
+        : this.actionType === "closed_bolt_auto";
+
+    const [rMin, rMax] = getRpmBounds(profile);
+    this.rpmMin = rMin;
+    this.rpmMax = rMax;
+
+    const p = profile.pump;
+    this.pumpCfg = {
+      shellLoadIntervalMs: clampNumber(p?.shellLoadIntervalMs, 120, 1200, 410),
+      pumpBackMs: clampNumber(p?.pumpBackMs, 40, 400, 110),
+      pumpForwardMs: clampNumber(p?.pumpForwardMs, 90, 700, 245),
+      pumpCompleteMs: clampNumber(p?.pumpCompleteMs, 140, 1000, 365),
+    };
+
+    const r = profile.rotary;
+    this.rotaryCfg = {
+      spinUpMs: clampNumber(r?.spinUpMs, 80, 2000, 420),
+      coastDownMs: clampNumber(r?.coastDownMs, 150, 4000, 1150),
+      lowRpm: clampNumber(r?.lowRpm, 500, 6000, 2000),
+      highRpm: clampNumber(r?.highRpm, 500, 6000, 4000),
+      barrels: Math.max(1, Math.round(clampNumber(r?.barrels, 1, 12, 6))),
+    };
+
     const o = profile.suppressorO2;
     this.o2RecoveryTauS = o?.recoveryTauS ?? 15.0;
     this.o2DepleteRetain = o?.depleteRetain ?? 0.15;
     this.o2FloorFraction = o?.floorFraction ?? 0.05;
     this.o2FrpThreshold = o?.frpThreshold ?? 0.45;
+  }
+
+  clearPendingEvents() {
+    for (let i = 0; i < MAX_PENDING_EVENTS; i++) {
+      const ev = this.eventPool[i];
+      ev.active = false;
+      ev.nodeId = null;
+      ev.fxKind = null;
+      ev.fxStrA = null;
+      ev.fxStrB = null;
+    }
+  }
+
+  resetWeaponStateForProfile(profile, tuneStateOverride = null) {
+    this.clearPendingEvents();
+    this.syncProfileCache(profile);
+    this.weaponId = profile?.id || tuneStateOverride?.weaponId || this.weaponId || "m4a1";
+
+    this.tuneState = DEFAULT_TUNE_STATE(this.profile);
+    if (tuneStateOverride && typeof tuneStateOverride === "object") {
+      this.mergeTuneState(tuneStateOverride);
+    }
+
+    this.magRounds = this.magCapacity;
+    this.chambered = this.chamberCapacity > 0;
+    this.magInserted = true;
+    this.boltLockedOpen = false;
+    this.dustCoverOpen = false;
+    this.spentInChamber = false;
+    this.needsPump = false;
+    this.triggerHeld = false;
+    this.burstRemaining = 0;
+    this.nextCyclicSample = 0;
+    this.actionLock = null;
+    this.o2Fraction = 1.0;
+
+    this.pumpReloadActive = false;
+    this.pumpReloadNeedsFinalPump = false;
+    this.nextShellLoadSample = 0;
+
+    this.motorNorm = 0.0;
+    this.motorGatedOn = false;
+    this.motorSpinTestEndSample = 0;
+    this.nextCamTickSample = 0;
+    this.lastBrassAudioSample = -1000000;
+    this.rotaryShotMod = 0;
+
+    this.fireMode = this.validFireModes.includes(this.tuneState.fireMode)
+      ? this.tuneState.fireMode
+      : this.profile?.defaultFireMode || this.validFireModes[1] || this.validFireModes[0] || "semi";
+    this.tuneState.fireMode = this.fireMode;
+  }
+
+  setMotorEnvGate(slot, open, sampleOffset = 0) {
+    if (!slot) return;
+    const nodeIdx = slot.nodeIndexById.motor_env;
+    if (typeof nodeIdx !== "number") return;
+    try {
+      slot.graph.triggerEvent(nodeIdx, sampleOffset, 1.0, open ? 0 : 1);
+    } catch (_) {
+      // Protect audio thread.
+    }
+  }
+
+  setMotorRpmMacro(slot, normVal) {
+    if (!slot) return;
+    const info = slot.macroInfoByName.motor_rpm;
+    if (!info) return;
+    const clamped = clampNumber(normVal, info.min, info.max, 0.0);
+    if (Math.abs(clamped - info.value) > 1e-4 || (clamped === 0.0 && info.value !== 0.0)) {
+      slot.graph.setMacro(info.slot, clamped);
+      info.value = clamped;
+    }
   }
 
   refreshStemCalibration(patchObj) {
@@ -443,17 +648,26 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   postWeaponState() {
     this.port.postMessage({
       type: "weaponState",
-      weaponId: this.tuneState.weaponId || "m4a1",
+      weaponId: this.weaponId || this.tuneState.weaponId || "m4a1",
+      actionType: this.actionType,
       fireMode: this.fireMode,
       magRounds: this.magRounds,
       magCapacity: this.magCapacity,
+      chamberCapacity: this.chamberCapacity,
       chambered: this.chambered,
       magInserted: this.magInserted,
       boltLockedOpen: this.boltLockedOpen,
       dustCoverOpen: this.dustCoverOpen,
+      needsPump: this.needsPump,
+      spentInChamber: this.spentInChamber,
+      motorNorm: this.motorNorm,
+      barrelSpinRpm: this.getBarrelSpinRpm(),
       actionLock: this.actionLock,
       isReloading:
-        this.actionLock === "reloading_empty" || this.actionLock === "reloading_tactical",
+        this.actionLock === "reloading_empty" ||
+        this.actionLock === "reloading_tactical" ||
+        this.actionLock === "reloading_tube" ||
+        this.actionLock === "reloading_belt",
       o2Fraction: this.o2Fraction,
       shotCount: this.shotCounter,
     });
@@ -493,6 +707,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   applyLiveMacrosToSlot(slot, tuneState) {
     if (!slot) return;
     const macros = computeLiveMacroValues(this.profile, tuneState);
+    macros.motor_rpm = clampNumber(this.motorNorm, 0.0, 1.0, 0.0);
     this.currentMicSplDb = macros.mic_sensitivity_spl_db;
     this.refreshStemCalibration(slot.patchObj);
     for (const name in macros) {
@@ -504,7 +719,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         info.value = clamped;
       }
     }
-    this.cachedTelemetryPeakSpl = computeBallisticTelemetry(tuneState).estimatedPeakSplDb;
+    this.cachedTelemetryPeakSpl = computeBallisticTelemetry(tuneState, this.profile).estimatedPeakSplDb;
   }
 
   updateStemsState(stemsInput) {
@@ -530,10 +745,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         case "initWasm": {
           this.runtime = instantiatePhysfxWasm(msg.wasmBytes);
           if (msg.profile && typeof msg.profile === "object") {
-            this.syncProfileCache(msg.profile);
-            this.magRounds = this.magCapacity;
-            this.tuneState = DEFAULT_TUNE_STATE(msg.profile);
-            this.fireMode = this.tuneState.fireMode;
+            this.resetWeaponStateForProfile(msg.profile, null);
           }
           this.refreshStemCalibration(null);
           this.port.postMessage({
@@ -548,9 +760,26 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
           if (!this.runtime) {
             throw new Error("WASM runtime not initialized yet");
           }
-          if (msg.profile && typeof msg.profile === "object") {
-            this.syncProfileCache(msg.profile);
+          const incomingWeaponId =
+            msg.profile?.id || msg.tuneState?.weaponId || this.weaponId || "m4a1";
+          const weaponChanged = incomingWeaponId !== this.weaponId;
+
+          if (weaponChanged && this.activeSlot && this.motorGatedOn) {
+            // Cleanly release old rotary motor gate before draining previous weapon's graph.
+            this.setMotorEnvGate(this.activeSlot, false, 0);
           }
+
+          if (weaponChanged && msg.profile && typeof msg.profile === "object") {
+            this.resetWeaponStateForProfile(msg.profile, msg.tuneState);
+          } else {
+            if (msg.profile && typeof msg.profile === "object") {
+              this.syncProfileCache(msg.profile);
+            }
+            if (msg.tuneState && typeof msg.tuneState === "object") {
+              this.mergeTuneState(msg.tuneState);
+            }
+          }
+
           const sr = Math.round(getSampleRate());
           const nextGraph = this.runtime.createGraph(msg.patchJson, {
             sampleRateOverride: sr,
@@ -562,10 +791,10 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
           const fadeSamples = useCrossfade ? Math.max(1, Math.round(CROSSFADE_IN_S * sr)) : 0;
           const nextSlot = this.buildGraphSlot(nextGraph, nextMeta, msg.patchObj, fadeSamples);
 
-          if (msg.tuneState && typeof msg.tuneState === "object") {
-            this.mergeTuneState(msg.tuneState);
-          }
           this.applyLiveMacrosToSlot(nextSlot, this.tuneState);
+          if (!weaponChanged && this.actionType === "rotary_electric" && this.motorGatedOn && this.motorNorm >= 0.02) {
+            this.setMotorEnvGate(nextSlot, true, 0);
+          }
 
           if (this.activeSlot) {
             if (useCrossfade) {
@@ -607,16 +836,15 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
 
         case "setFireMode": {
           const nextMode = msg.mode ?? msg.fireMode;
-          if (
-            nextMode === "safe" ||
-            nextMode === "semi" ||
-            nextMode === "burst" ||
-            nextMode === "auto"
-          ) {
+          if (this.validFireModes.includes(nextMode)) {
             if (nextMode !== this.fireMode) {
               this.fireMode = nextMode;
               this.tuneState.fireMode = nextMode;
               this.burstRemaining = 0;
+              if (this.actionType === "rotary_electric" && (nextMode === "low" || nextMode === "high")) {
+                this.tuneState.rpm =
+                  nextMode === "high" ? this.rotaryCfg.highRpm : this.rotaryCfg.lowRpm;
+              }
               this.scheduleMicroImpact(this.sampleClock, "receiver_body", 0.58, 0.55);
               this.scheduleEvent({
                 sample: this.sampleClock + this.msToSamples(3.5),
@@ -641,7 +869,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         }
 
         case "triggerUp": {
-          this.triggerHeld = false;
+          this.handleTriggerUp();
           break;
         }
 
@@ -717,19 +945,52 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     if (patch.stems && typeof patch.stems === "object") {
       this.updateStemsState(patch.stems);
     }
-    if (
-      patch.fireMode === "safe" ||
-      patch.fireMode === "semi" ||
-      patch.fireMode === "burst" ||
-      patch.fireMode === "auto"
-    ) {
+    if (patch.fireMode && this.validFireModes.includes(patch.fireMode)) {
       this.fireMode = patch.fireMode;
+    }
+  }
+
+  handleTriggerUp() {
+    const wasHeld = this.triggerHeld;
+    this.triggerHeld = false;
+    if (this.actionType === "rotary_electric" && wasHeld && this.motorNorm > 0.04) {
+      this.scheduleMicroImpact(this.sampleClock, "receiver_body", 0.72, 0.7);
+      this.scheduleEvent({
+        sample: this.sampleClock + this.msToSamples(1.2),
+        priority: PRIO_MECH,
+        nodeId: "bolt_body",
+        velocity: 0.46,
+      });
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "motorSpin",
+        state: "coast_down",
+        motorNorm: this.motorNorm,
+      });
     }
   }
 
   handleTriggerDown() {
     if (this.triggerHeld) return;
     this.triggerHeld = true;
+
+    // Pump-action: shell-by-shell tube reload is IMMEDIATELY interruptible by triggerDown if chambered!
+    if (this.actionType === "pump_action" && this.pumpReloadActive) {
+      if (this.chambered && !this.needsPump) {
+        this.pumpReloadActive = false;
+        this.pumpReloadNeedsFinalPump = false;
+        this.actionLock = null;
+        this.port.postMessage({
+          type: "fxEvent",
+          kind: "reloadStage",
+          mode: "tube",
+          stage: "interrupted",
+        });
+      } else {
+        return;
+      }
+    }
+
     if (this.actionLock !== null) return;
     if (this.fireMode === "burst" && this.burstRemaining > 0) return;
 
@@ -739,6 +1000,67 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         type: "fxEvent",
         kind: "blockedTrigger",
         fireMode: "safe",
+      });
+      return;
+    }
+
+    // Rotary electric (M134 Minigun): open-bolt electric motor spin-up -> fire once motorNorm >= 0.82.
+    if (this.actionType === "rotary_electric") {
+      if (!this.magInserted || this.magRounds <= 0) {
+        this.scheduleEvent({
+          sample: this.sampleClock,
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.65,
+        });
+        this.scheduleMicroImpact(this.sampleClock + this.msToSamples(1.0), "receiver_body", 0.52, 0.6);
+        this.port.postMessage({
+          type: "fxEvent",
+          kind: "dryFire",
+          reason: !this.magInserted ? "no_mag" : "empty_belt",
+        });
+        return;
+      }
+      this.motorSpinTestEndSample = 0;
+      if (!this.motorGatedOn) {
+        this.motorGatedOn = true;
+        this.setMotorEnvGate(this.activeSlot, true, 0);
+      }
+      // Crisp 24V DC solenoid engage click.
+      this.scheduleEvent({
+        sample: this.sampleClock,
+        priority: PRIO_SHOT,
+        nodeId: "sear_exciter",
+        velocity: 0.85,
+      });
+      this.scheduleMicroImpact(this.sampleClock + this.msToSamples(1.0), "receiver_body", 0.55, 0.65);
+      this.nextCyclicSample = this.sampleClock;
+      if (this.nextCamTickSample < this.sampleClock) {
+        this.nextCamTickSample = this.sampleClock + this.msToSamples(24);
+      }
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "motorSpin",
+        state: "spin_up",
+        motorNorm: this.motorNorm,
+      });
+      return;
+    }
+
+    // Pump-action (M870): pulling trigger while spent hull needs pumping gives dry click + pumpRequired.
+    if (this.actionType === "pump_action" && this.needsPump) {
+      this.scheduleMicroImpact(this.sampleClock, "receiver_body", 0.78, 0.6);
+      this.scheduleEvent({
+        sample: this.sampleClock + this.msToSamples(6.0),
+        priority: PRIO_MECH,
+        nodeId: "receiver_body",
+        velocity: 0.24,
+      });
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "pumpRequired",
+        spentInChamber: this.spentInChamber,
+        magRounds: this.magRounds,
       });
       return;
     }
@@ -812,7 +1134,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     }
 
     const velJitter = 1.0 + this.nextRandSigned() * 0.035;
-    const twangAmt = clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
+    const twangAmt = this.getEffectiveTwang();
 
     // 1. Sear release & firing pin strike.
     this.scheduleEvent({
@@ -846,7 +1168,40 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       this.scheduleSupersonicReflections(ignitionSample);
     }
 
-    // 4. Gas-key unlock & rearward bolt impulse.
+    // Pump-action (M870): NO automatic bolt cycle or hull ejection — spent hull stays until user pumps [C]!
+    if (this.actionType === "pump_action") {
+      this.spentInChamber = true;
+      this.needsPump = true;
+      this.scheduleEvent({
+        sample: atSample + this.msToSamples(4.0),
+        priority: PRIO_MECH,
+        nodeId: "receiver_body",
+        velocity: 0.38 * velJitter,
+      });
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "shot",
+        shotNumber: this.shotCounter,
+        casingId: null,
+        ejectBrass: false,
+        needsPump: true,
+        spentInChamber: true,
+        muzzleDevice: this.tuneState.muzzleDevice,
+        isFrp,
+        o2Fraction: this.o2Fraction,
+        boltLockedOpen: false,
+        magRounds: this.magRounds,
+        chambered: false,
+        isSupersonic: this.tuneState.machNumber > 1.0,
+        machNumber: this.tuneState.machNumber,
+        perspective: this.tuneState.perspective,
+        barrelLengthIn: this.tuneState.barrelLengthIn,
+      });
+      this.postWeaponState();
+      return;
+    }
+
+    // 4. Gas-key unlock & rearward bolt/slide impulse.
     this.scheduleEvent({
       sample: atSample + this.msToSamples(kin.boltUnlockMs),
       priority: PRIO_MECH,
@@ -854,7 +1209,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       velocity: 0.34 * velJitter,
     });
 
-    // 5. BCG + buffer weight bottom-out + subtle damped AR-15 buffer spring sproing.
+    // 5. BCG/slide + buffer weight bottom-out + AR-15 buffer spring sproing (only when hasBufferTwang).
     this.scheduleEvent({
       sample: atSample + this.msToSamples(kin.boltRearBottomMs),
       priority: PRIO_MECH,
@@ -870,11 +1225,11 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       });
     }
 
-    // 6. Eject spent 5.56mm brass casing -> physics-integrated floor bounce sequence.
+    // 6. Eject spent brass casing -> physics-integrated floor bounce sequence.
     const ejectSample = atSample + this.msToSamples(kin.brassEjectDelayMs);
     this.scheduleBrassBounces(ejectSample, casingId);
 
-    // 7. Feed next round OR engage bolt-lock-open on empty magazine.
+    // 7. Feed next round OR engage bolt-lock-open on empty magazine (respecting hasBoltLockOpen).
     if (this.magInserted && this.magRounds > 0) {
       this.magRounds -= 1;
       this.chambered = true;
@@ -884,6 +1239,15 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         nodeId: "bolt_exciter",
         velocity: 0.88 * velJitter,
       });
+      if (this.actionType === "short_recoil_heavy") {
+        // Heavy reciprocating barrel-sleeve return thud on Barrett M82.
+        this.scheduleEvent({
+          sample: atSample + this.msToSamples(kin.boltLockupMs + 6.0),
+          priority: PRIO_MECH,
+          nodeId: "receiver_body",
+          velocity: 0.44 * velJitter,
+        });
+      }
       if (twangAmt > 0.01) {
         this.scheduleEvent({
           sample: atSample + this.msToSamples(kin.boltLockupMs + 1.5),
@@ -892,8 +1256,8 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
           velocity: 0.36 * twangAmt * velJitter,
         });
       }
-    } else if (this.magInserted && this.magRounds === 0) {
-      // Empty magazine follower engages bolt catch: distinct damped steel lock-open signature.
+    } else if (this.magInserted && this.magRounds === 0 && this.hasBoltLockOpen) {
+      // Empty magazine follower engages bolt catch / slide stop: distinct damped steel lock-open signature.
       this.boltLockedOpen = true;
       const lockSample = atSample + this.msToSamples(kin.boltLockOpenMs);
       this.scheduleEvent({
@@ -915,7 +1279,9 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         velocity: 0.36 * velJitter,
       });
     } else {
-      // Single chambered round fired with no magazine inserted: bolt closes on empty chamber.
+      // Single chambered round fired with no magazine OR weapon without bolt hold-open (AKM):
+      // bolt closes on empty chamber.
+      this.boltLockedOpen = false;
       this.scheduleEvent({
         sample: atSample + this.msToSamples(kin.boltLockupMs),
         priority: PRIO_MECH,
@@ -932,8 +1298,13 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       }
     }
 
-    // 8. Compute next cyclic shot timestamp with deterministic ±2.5% mechanical RPM jitter.
-    const rpm = clampNumber(this.tuneState.rpm, 600, 1050, 800);
+    // 8. Compute next cyclic shot timestamp with deterministic mechanical RPM jitter.
+    const rpm = clampNumber(
+      this.tuneState.rpm,
+      this.rpmMin,
+      this.rpmMax,
+      this.profile?.defaultRpm ?? 800
+    );
     const jitterPct = this.profile?.cyclicJitterPct ?? 0.025;
     const periodS = (60.0 / rpm) * (1.0 + this.nextRandSigned() * jitterPct);
     this.nextCyclicSample = atSample + Math.max(1, Math.round(periodS * sr));
@@ -944,12 +1315,101 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       kind: "shot",
       shotNumber: this.shotCounter,
       casingId,
+      ejectBrass: true,
+      barrelReciprocate: this.actionType === "short_recoil_heavy",
       muzzleDevice: this.tuneState.muzzleDevice,
       isFrp,
       o2Fraction: this.o2Fraction,
       boltLockedOpen: this.boltLockedOpen,
       magRounds: this.magRounds,
       chambered: this.chambered,
+      isSupersonic: this.tuneState.machNumber > 1.0,
+      machNumber: this.tuneState.machNumber,
+      perspective: this.tuneState.perspective,
+      barrelLengthIn: this.tuneState.barrelLengthIn,
+    });
+    this.postWeaponState();
+  }
+
+  /** Fires one staggered rotary round on `rotary_electric` (M134 Minigun). */
+  fireRotaryShot(atSample) {
+    const sr = getSampleRate();
+    if (this.magRounds <= 0) return;
+
+    this.magRounds = Math.max(0, this.magRounds - 1);
+    this.shotCounter++;
+    this.rotaryShotMod++;
+    const casingId = ++this.casingIdCounter;
+
+    const isSuppressed = this.tuneState.muzzleDevice === "suppressor";
+    const o2Before = this.o2Fraction;
+    const isFrp =
+      isSuppressed && o2Before >= this.o2FrpThreshold && this.tuneState.frpIntensity > 0.05;
+    if (isSuppressed) {
+      this.o2Fraction =
+        this.o2FloorFraction + (this.o2Fraction - this.o2FloorFraction) * this.o2DepleteRetain;
+    }
+
+    const velJitter = 1.0 + this.nextRandSigned() * 0.03;
+
+    // 1. Staggered 7.62x51mm rotary blast uncorking shock.
+    this.scheduleEvent({
+      sample: atSample,
+      priority: PRIO_SHOT,
+      nodeId: "blast",
+      velocity: 1.0,
+      tag: 0,
+    });
+
+    // 2. Downrange N-wave OR throttled outdoor supersonic Mach-cone crack tail (every 3rd round).
+    if (this.tuneState.perspective === "downrange_flyby") {
+      this.scheduleEvent({
+        sample: atSample,
+        priority: PRIO_SHOT,
+        nodeId: "nwave",
+        velocity: 1.0,
+        tag: 0,
+      });
+    } else if (this.rotaryShotMod % 3 === 1) {
+      this.scheduleSupersonicReflections(atSample);
+    }
+
+    // 3. Rotary feeder/cam mechanical buzz.
+    this.scheduleEvent({
+      sample: atSample + this.msToSamples(1.0),
+      priority: PRIO_MECH,
+      nodeId: "bolt_exciter",
+      velocity: 0.48 * velJitter,
+    });
+
+    // 4. Gracefully throttled brass + M13 link rain (~19 streams/s x 2-3 bounces -> continuous torrent,
+    //    never overflowing the 1024-slot pending event pool even at 4000+ RPM!).
+    const minBrassSpacing = this.msToSamples(52);
+    if (atSample - this.lastBrassAudioSample >= minBrassSpacing) {
+      this.lastBrassAudioSample = atSample;
+      this.scheduleBrassBounces(atSample + this.msToSamples(18), casingId, 3);
+    }
+
+    const rpm = this.getActiveRotaryRpm();
+    const jitterPct = this.profile?.cyclicJitterPct ?? 0.012;
+    const periodS = (60.0 / rpm) * (1.0 + this.nextRandSigned() * jitterPct);
+    this.nextCyclicSample = atSample + Math.max(1, Math.round(periodS * sr));
+
+    const spawn3d = rpm <= 2200 || this.rotaryShotMod % 2 === 1;
+    this.port.postMessage({
+      type: "fxEvent",
+      kind: "shot",
+      shotNumber: this.shotCounter,
+      casingId: spawn3d ? casingId : null,
+      ejectBrass: spawn3d,
+      muzzleDevice: this.tuneState.muzzleDevice,
+      isFrp,
+      o2Fraction: this.o2Fraction,
+      boltLockedOpen: false,
+      magRounds: this.magRounds,
+      chambered: false,
+      motorNorm: this.motorNorm,
+      barrelSpinRpm: this.getBarrelSpinRpm(),
       isSupersonic: this.tuneState.machNumber > 1.0,
       machNumber: this.tuneState.machNumber,
       perspective: this.tuneState.perspective,
@@ -1006,7 +1466,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     }
   }
 
-  scheduleBrassBounces(ejectSample, casingId) {
+  scheduleBrassBounces(ejectSample, casingId, maxBouncesOverride = null) {
     const surface = getFloorSurfaceById(this.tuneState.floorSurface);
     const bp = this.profile?.brassPhysics;
     const sr = getSampleRate();
@@ -1024,10 +1484,13 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     // 4-6 damped bounces depending on surface restitution (4 on dirt, 5-6 on concrete/steel).
     const minB = bp?.minBounces ?? 4;
     const maxB = bp?.maxBounces ?? 6;
-    const bounceCount =
+    let bounceCount =
       surface.id === "dirt"
         ? minB
         : Math.min(maxB, minB + Math.floor(this.nextRand() * (maxB - minB + 1)));
+    if (maxBouncesOverride !== null) {
+      bounceCount = Math.min(bounceCount, maxBouncesOverride);
+    }
 
     for (let b = 0; b < bounceCount; b++) {
       const impactSample = ejectSample + Math.round(tElapsedS * sr);
@@ -1075,15 +1538,142 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     }
   }
 
+  scheduleSingleShellInsert(atSample, modeStr, incrementViaAction = true) {
+    // 12ga shell pushed past chrome loading gate into tubular magazine + shell-stop latch click.
+    this.scheduleMicroImpact(
+      atSample,
+      "mag_body",
+      0.68,
+      1.0,
+      PRIO_STATE,
+      incrementViaAction ? ACTION_PUMP_SHELL_IN : ACTION_NONE,
+      "reloadStage",
+      modeStr,
+      "shell_in"
+    );
+    this.scheduleEvent({
+      sample: atSample + this.msToSamples(2.0),
+      priority: PRIO_MECH,
+      nodeId: "receiver_body",
+      velocity: 0.56,
+    });
+    this.scheduleEvent({
+      sample: atSample + this.msToSamples(22.0),
+      priority: PRIO_MECH,
+      nodeId: "mag_slide_gate",
+      velocity: 0.65,
+    });
+    // Crisp shell-stop latch catch *CLICK!* behind brass rim.
+    this.scheduleMicroImpact(atSample + this.msToSamples(52.0), "receiver_body", 0.84, 0.72);
+    this.scheduleEvent({
+      sample: atSample + this.msToSamples(54.0),
+      priority: PRIO_MECH,
+      nodeId: "mag_body",
+      velocity: 0.36,
+    });
+  }
+
   handleReload() {
     if (this.actionLock !== null) return;
+
+    // 1. Pump-action (M870): authentic shell-by-shell tube loading, interruptible if chambered!
+    if (this.actionType === "pump_action") {
+      if (this.magRounds >= this.magCapacity && this.chambered && !this.needsPump) {
+        return;
+      }
+      if (this.magRounds >= this.magCapacity && (!this.chambered || this.needsPump)) {
+        this.handleRackBolt();
+        return;
+      }
+      this.actionLock = "reloading_tube";
+      this.pumpReloadActive = true;
+      this.pumpReloadNeedsFinalPump = !this.chambered || this.needsPump;
+      this.nextShellLoadSample = this.sampleClock + this.msToSamples(80);
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "reloadStage",
+        mode: "tube",
+        stage: "start",
+      });
+      this.postWeaponState();
+      return;
+    }
+
+    // 2. Rotary electric (M134): swap 500-rd linked belt box + feeder latch clunk.
+    if (this.actionType === "rotary_electric") {
+      if (this.magInserted && this.magRounds >= this.magCapacity) return;
+      this.triggerHeld = false;
+      this.motorSpinTestEndSample = 0;
+      this.actionLock = "reloading_belt";
+      this.postWeaponState();
+
+      const t0 = this.sampleClock;
+      const m = this.getTimelines().tacticalReloadMs;
+      this.scheduleMicroImpact(
+        t0 + this.msToSamples(m.magRelease),
+        "receiver_body",
+        0.85,
+        0.75,
+        PRIO_STATE,
+        ACTION_NONE,
+        "reloadStage",
+        "belt",
+        "mag_release"
+      );
+      this.scheduleMicroImpact(
+        t0 + this.msToSamples(m.magOut),
+        "mag_body",
+        this.magInserted ? 0.92 : 0.2,
+        1.15,
+        PRIO_STATE,
+        ACTION_ROTARY_BOX_OUT,
+        "reloadStage",
+        "belt",
+        "mag_out"
+      );
+      this.scheduleMicroImpact(
+        t0 + this.msToSamples(m.magIn),
+        "mag_body",
+        0.72,
+        1.05,
+        PRIO_STATE,
+        ACTION_ROTARY_BOX_IN,
+        "reloadStage",
+        "belt",
+        "mag_in"
+      );
+      this.scheduleMicroImpact(
+        t0 + this.msToSamples(m.magSeat),
+        "mag_body",
+        1.05,
+        1.1,
+        PRIO_STATE,
+        ACTION_NONE,
+        "reloadStage",
+        "belt",
+        "mag_seat"
+      );
+      // Heavy delinker feeder latch clunk.
+      this.scheduleMicroImpact(t0 + this.msToSamples(m.magSeat + 120), "bolt_body", 0.95, 1.0);
+      this.scheduleMicroImpact(t0 + this.msToSamples(m.magSeat + 126), "receiver_body", 0.88, 0.85);
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(Math.max(m.complete, m.magSeat + 280)),
+        priority: PRIO_STATE,
+        actionCode: ACTION_COMPLETE,
+        fxKind: "reloadStage",
+        fxStrA: "belt",
+        fxStrB: "complete",
+      });
+      return;
+    }
+
     if (this.magInserted && this.magRounds >= this.magCapacity && this.chambered) {
       return;
     }
 
     this.burstRemaining = 0;
     const tl = this.getTimelines();
-    const twangAmt = clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
+    const twangAmt = this.getEffectiveTwang();
     const t0 = this.sampleClock;
 
     const isEmptyReload = !this.chambered || this.boltLockedOpen;
@@ -1497,14 +2087,160 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   }
 
   handleRackBolt() {
+    // Pump-action: pressing [C] during shell-by-shell tube reload interrupts reload and pumps immediately!
+    if (this.actionType === "pump_action" && this.pumpReloadActive) {
+      this.pumpReloadActive = false;
+      this.pumpReloadNeedsFinalPump = false;
+      this.actionLock = null;
+    }
+
     if (this.actionLock !== null) return;
     this.burstRemaining = 0;
+
+    // 1. Rotary electric (M134): SPIN TEST [C] — brief dry motor spin-up (0.55 s) + coast-down!
+    if (this.actionType === "rotary_electric") {
+      if (!this.motorGatedOn) {
+        this.motorGatedOn = true;
+        this.setMotorEnvGate(this.activeSlot, true, 0);
+      }
+      this.scheduleEvent({
+        sample: this.sampleClock,
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.8,
+      });
+      this.scheduleMicroImpact(this.sampleClock + this.msToSamples(1.0), "receiver_body", 0.5, 0.65);
+      this.motorSpinTestEndSample = this.sampleClock + this.msToSamples(550);
+      this.nextCamTickSample = this.sampleClock + this.msToSamples(24);
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "rackBolt",
+        stage: "spin_test",
+      });
+      return;
+    }
+
+    // 2. Pump-action (M870): iconic twin-action-bar "CHK-CHK!" cycle.
+    if (this.actionType === "pump_action") {
+      this.actionLock = "pumping";
+      this.postWeaponState();
+
+      const p = this.pumpCfg;
+      const t0 = this.sampleClock;
+
+      // Rearward twin-action-bar unlock & slide ("CHK-").
+      this.scheduleMicroImpact(
+        t0,
+        "receiver_body",
+        0.72,
+        0.8,
+        PRIO_STATE,
+        ACTION_NONE,
+        "rackBolt",
+        "pull",
+        null
+      );
+      this.scheduleMicroImpact(t0 + this.msToSamples(1.2), "bolt_body", 0.58, 0.9);
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(4.0),
+        priority: PRIO_MECH,
+        nodeId: "rail_gate",
+        velocity: 0.95,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(6.0),
+        priority: PRIO_MECH,
+        nodeId: "mag_body",
+        velocity: 0.42,
+      });
+
+      // Rearward stop + eject spent (or live) 12ga shotshell!
+      const rearSample = t0 + this.msToSamples(p.pumpBackMs);
+      this.scheduleMicroImpact(
+        rearSample,
+        "bolt_body",
+        0.96,
+        0.95,
+        PRIO_STATE,
+        ACTION_PUMP_REAR,
+        "rackBolt",
+        "rear",
+        null
+      );
+      this.scheduleMicroImpact(rearSample + this.msToSamples(0.8), "receiver_body", 0.88, 0.85);
+      this.scheduleEvent({
+        sample: rearSample + this.msToSamples(2.5),
+        priority: PRIO_MECH,
+        nodeId: "mag_body",
+        velocity: 0.5,
+      });
+
+      // Forward twin-action-bar glide + shell-lifter feed click.
+      const fwdGlideMs = Math.max(p.pumpBackMs + 28, p.pumpForwardMs - 85);
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(fwdGlideMs),
+        priority: PRIO_MECH,
+        nodeId: "rail_gate",
+        velocity: 0.88,
+      });
+      const feedMs = Math.max(p.pumpBackMs + 36, p.pumpForwardMs - 22);
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(feedMs),
+        priority: PRIO_MECH,
+        nodeId: "receiver_body",
+        velocity: 0.48,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(feedMs + 2.0),
+        priority: PRIO_MECH,
+        nodeId: "mag_body",
+        velocity: 0.38,
+      });
+
+      // Forward breech lockup ("-CHK!") chambering next shell from tube.
+      const fwdSample = t0 + this.msToSamples(p.pumpForwardMs);
+      this.scheduleMicroImpact(
+        fwdSample,
+        "bolt_body",
+        1.04,
+        1.0,
+        PRIO_STATE,
+        ACTION_PUMP_FORWARD,
+        "rackBolt",
+        "release",
+        null
+      );
+      this.scheduleMicroImpact(fwdSample + this.msToSamples(0.6), "receiver_body", 0.96, 0.88);
+      this.scheduleEvent({
+        sample: fwdSample + this.msToSamples(2.0),
+        priority: PRIO_MECH,
+        nodeId: "mag_body",
+        velocity: 0.45,
+      });
+      this.scheduleMicroImpact(fwdSample + this.msToSamples(7.0), "receiver_body", 0.62, 0.8);
+      this.scheduleEvent({
+        sample: fwdSample + this.msToSamples(16.0),
+        priority: PRIO_MECH,
+        nodeId: "bolt_body",
+        velocity: 0.28,
+      });
+
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(p.pumpCompleteMs),
+        priority: PRIO_STATE,
+        actionCode: ACTION_COMPLETE,
+        fxKind: "rackBolt",
+        fxStrA: "complete",
+      });
+      return;
+    }
+
     this.actionLock = "racking";
     this.dustCoverOpen = true;
     this.postWeaponState();
 
     const m = this.getTimelines().rackBoltMs;
-    const twangAmt = clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
+    const twangAmt = this.getEffectiveTwang();
     const t0 = this.sampleClock;
 
     // 1. Crisp steel charging-handle latch unlock + continuous non-periodic metallic rail slide.
@@ -1623,12 +2359,41 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   handleBoltRelease() {
     if (this.actionLock !== null) return;
     this.burstRemaining = 0;
+
+    if (this.actionType === "rotary_electric") {
+      this.motorSpinTestEndSample = 0;
+      this.scheduleMicroImpact(this.sampleClock, "bolt_body", 0.82, 0.9);
+      this.scheduleMicroImpact(this.sampleClock + this.msToSamples(2.0), "receiver_body", 0.76, 0.8);
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "boltRelease",
+        wasLockedOpen: false,
+      });
+      return;
+    }
+
+    if (this.actionType === "pump_action") {
+      this.scheduleMicroImpact(this.sampleClock, "receiver_body", 0.64, 0.75);
+      this.scheduleEvent({
+        sample: this.sampleClock + this.msToSamples(2.0),
+        priority: PRIO_MECH,
+        nodeId: "bolt_body",
+        velocity: 0.36,
+      });
+      this.port.postMessage({
+        type: "fxEvent",
+        kind: "boltRelease",
+        wasLockedOpen: false,
+      });
+      return;
+    }
+
     this.actionLock = "bolt_release";
     const wasLocked = this.boltLockedOpen;
     this.postWeaponState();
 
     const m = this.getTimelines().boltReleaseMs;
-    const twangAmt = clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
+    const twangAmt = this.getEffectiveTwang();
     const t0 = this.sampleClock;
 
     // Fuller forged-steel ping-pong bolt-catch paddle slap.
@@ -1686,6 +2451,35 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   handleMagEject() {
     if (this.actionLock !== null) return;
     this.burstRemaining = 0;
+
+    // Pump-action (M870): LOAD SHELL inserts 1 single shell into the tube on demand!
+    if (this.actionType === "pump_action") {
+      if (this.magRounds >= this.magCapacity) {
+        this.scheduleMicroImpact(this.sampleClock, "receiver_body", 0.35, 0.6);
+        this.port.postMessage({
+          type: "fxEvent",
+          kind: "magEject",
+          action: "tube_full",
+        });
+        return;
+      }
+      this.actionLock = "loading_shell";
+      this.postWeaponState();
+      this.scheduleSingleShellInsert(this.sampleClock, "single", true);
+      this.scheduleEvent({
+        sample: this.sampleClock + this.msToSamples(220),
+        priority: PRIO_STATE,
+        actionCode: ACTION_COMPLETE,
+      });
+      return;
+    }
+
+    // Rotary electric (M134): stop motor drive when detaching/attaching 500-rd belt box.
+    if (this.actionType === "rotary_electric") {
+      this.triggerHeld = false;
+      this.motorSpinTestEndSample = 0;
+    }
+
     this.actionLock = "mag_eject";
     this.postWeaponState();
 
@@ -1840,13 +2634,58 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
           this.magRounds -= 1;
           this.chambered = true;
           this.boltLockedOpen = false;
-        } else if (this.magInserted && this.magRounds === 0) {
+        } else if (this.magInserted && this.magRounds === 0 && this.hasBoltLockOpen) {
           this.boltLockedOpen = true;
           this.chambered = false;
         } else {
           this.boltLockedOpen = false;
           this.chambered = false;
         }
+        return true;
+
+      case ACTION_PUMP_REAR: {
+        if (this.spentInChamber || this.chambered) {
+          this.spentInChamber = false;
+          this.chambered = false;
+          const ejectedId = ++this.casingIdCounter;
+          if (slot) {
+            slot.fxA = 1;
+            slot.fxB = ejectedId;
+          }
+          this.scheduleBrassBounces(atSample, ejectedId);
+        } else if (slot) {
+          slot.fxA = 0;
+          slot.fxB = 0;
+        }
+        return true;
+      }
+
+      case ACTION_PUMP_FORWARD:
+        this.needsPump = false;
+        if (this.magRounds > 0) {
+          this.magRounds -= 1;
+          this.chambered = true;
+        } else {
+          this.chambered = false;
+        }
+        return true;
+
+      case ACTION_PUMP_SHELL_IN:
+        if (this.magRounds < this.magCapacity) {
+          this.magRounds += 1;
+        }
+        return true;
+
+      case ACTION_ROTARY_BOX_OUT:
+        this.magInserted = false;
+        this.magRounds = 0;
+        this.chambered = false;
+        return true;
+
+      case ACTION_ROTARY_BOX_IN:
+        this.magInserted = true;
+        this.magRounds = this.magCapacity;
+        this.chambered = false;
         return true;
 
       case ACTION_BOLT_REL_HOME:
@@ -2052,13 +2891,139 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       this.o2Fraction = Math.min(1.0, this.o2Fraction + (1.0 - this.o2Fraction) * alpha);
     }
 
-    // 2. Cyclic fire-control progression (auto while held; 3-rd burst commits remaining rounds).
-    if (
+    // 2. Action-archetype block-rate schedulers (zero heap allocations).
+    if (this.actionType === "rotary_electric") {
+      // M134 Electric Rotary Drive: spin-up -> staggered rotary fire -> inertia coast-down.
+      const spinTestActive = this.motorSpinTestEndSample > blockStart;
+      if (spinTestActive && blockEnd >= this.motorSpinTestEndSample) {
+        this.motorSpinTestEndSample = 0;
+        this.scheduleMicroImpact(blockStart, "receiver_body", 0.62, 0.7);
+        this.scheduleEvent({
+          sample: blockStart + this.msToSamples(1.2),
+          priority: PRIO_MECH,
+          nodeId: "bolt_body",
+          velocity: 0.38,
+        });
+      }
+
+      const motorPowered =
+        (this.triggerHeld &&
+          this.fireMode !== "safe" &&
+          this.magInserted &&
+          this.magRounds > 0 &&
+          this.actionLock === null) ||
+        spinTestActive;
+
+      const blockMs = (frames / sr) * 1000.0;
+      if (motorPowered) {
+        if (!this.motorGatedOn) {
+          this.motorGatedOn = true;
+          this.setMotorEnvGate(this.activeSlot, true, 0);
+        }
+        const upStep = blockMs / Math.max(40.0, this.rotaryCfg.spinUpMs);
+        this.motorNorm = Math.min(1.0, this.motorNorm + upStep);
+      } else if (this.motorNorm > 0.0 || this.motorGatedOn) {
+        const downStep = blockMs / Math.max(100.0, this.rotaryCfg.coastDownMs);
+        this.motorNorm = Math.max(
+          0.0,
+          this.motorNorm - downStep * (0.45 + 0.95 * this.motorNorm)
+        );
+        if (this.motorNorm < 0.02) {
+          if (this.motorGatedOn) {
+            this.motorGatedOn = false;
+            this.setMotorEnvGate(this.activeSlot, false, 0);
+          }
+          if (this.motorNorm < 0.002) {
+            this.motorNorm = 0.0;
+          }
+        }
+      }
+
+      this.tuneState.motorRpm = this.motorNorm;
+      this.setMotorRpmMacro(this.activeSlot, this.motorNorm);
+
+      const readyToFire =
+        motorPowered && !spinTestActive && this.motorNorm >= 0.82 && this.magRounds > 0;
+
+      // Accelerating / decelerating cam-track steel ratchet ticks during spin-up & coast-down.
+      if (this.motorNorm > 0.06 && !readyToFire && this.nextCamTickSample < blockEnd) {
+        const tickAt = Math.max(blockStart, this.nextCamTickSample);
+        const tickMs = clampNumber(14.0 / Math.max(0.12, this.motorNorm), 16.0, 110.0, 45.0);
+        this.scheduleEvent({
+          sample: tickAt,
+          priority: PRIO_MECH,
+          nodeId: "bolt_body",
+          velocity: 0.22 + 0.34 * this.motorNorm,
+        });
+        this.scheduleEvent({
+          sample: tickAt + this.msToSamples(0.8),
+          priority: PRIO_MECH,
+          nodeId: "receiver_body",
+          velocity: 0.18 + 0.3 * this.motorNorm,
+        });
+        this.nextCamTickSample = tickAt + this.msToSamples(tickMs);
+      }
+
+      // Staggered rotary firing once barrels reach >= 82% speed.
+      if (readyToFire) {
+        let guard = 0;
+        while (this.nextCyclicSample < blockEnd && guard < 4 && this.magRounds > 0) {
+          guard++;
+          const fireAt = Math.max(blockStart, this.nextCyclicSample);
+          this.fireRotaryShot(fireAt);
+          if (this.magRounds === 0) {
+            this.scheduleMicroImpact(fireAt + this.msToSamples(2.0), "receiver_body", 0.78, 0.75);
+            this.scheduleEvent({
+              sample: fireAt + this.msToSamples(3.2),
+              priority: PRIO_MECH,
+              nodeId: "bolt_body",
+              velocity: 0.54,
+            });
+            this.port.postMessage({
+              type: "fxEvent",
+              kind: "motorSpin",
+              state: "belt_empty",
+              motorNorm: this.motorNorm,
+            });
+            this.postWeaponState();
+            break;
+          }
+        }
+      }
+    } else if (this.actionType === "pump_action" && this.pumpReloadActive) {
+      // M870 shell-by-shell tube loading (~410 ms/shell), finishing with a pump if chamber was empty.
+      if (this.nextShellLoadSample < blockEnd) {
+        if (this.magRounds < this.magCapacity) {
+          const loadAt = Math.max(blockStart, this.nextShellLoadSample);
+          this.magRounds += 1;
+          this.scheduleSingleShellInsert(loadAt, "tube", false);
+          this.postWeaponState();
+          this.nextShellLoadSample = loadAt + this.msToSamples(this.pumpCfg.shellLoadIntervalMs);
+        } else {
+          this.pumpReloadActive = false;
+          if (this.pumpReloadNeedsFinalPump) {
+            this.pumpReloadNeedsFinalPump = false;
+            this.actionLock = null;
+            this.handleRackBolt();
+          } else {
+            this.actionLock = null;
+            this.port.postMessage({
+              type: "fxEvent",
+              kind: "reloadStage",
+              mode: "tube",
+              stage: "complete",
+            });
+            this.postWeaponState();
+          }
+        }
+      }
+    } else if (
       this.actionLock === null &&
       this.fireMode !== "safe" &&
       ((this.fireMode === "auto" && this.triggerHeld) ||
         (this.fireMode === "burst" && this.burstRemaining > 0))
     ) {
+      // Cyclic fire-control progression (auto while held; 3-rd burst commits remaining rounds).
       let guard = 0;
       while (this.nextCyclicSample < blockEnd && guard < 4) {
         guard++;
@@ -2246,6 +3211,8 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         cpuPct: (avgMs / budgetMs) * 100.0,
         activeGraphs: (this.activeSlot ? 1 : 0) + this.drainingSlots.length,
         o2Fraction: this.o2Fraction,
+        motorNorm: this.motorNorm,
+        barrelSpinRpm: this.getBarrelSpinRpm(),
       });
 
       this.blocksSinceTelemetry = 0;

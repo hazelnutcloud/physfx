@@ -10,42 +10,60 @@ import * as THREE from "../vendor/three.module.min.js";
 import { GLTFLoader } from "../vendor/GLTFLoader.js";
 import { OrbitControls } from "../vendor/OrbitControls.js";
 
-const FLOOR_Y = -0.35;
+const DEFAULT_FLOOR_Y = -0.35;
 const BRASS_POOL_SIZE = 32;
 const SPARK_POOL_SIZE = 16;
 const INCH_TO_M = 0.0254;
-const BASE_BARREL_IN = 14.5;
-const BCG_TRAVEL_M = 0.088;
-const MAG_DROP_M = 0.24;
+const DEFAULT_BASE_BARREL_IN = 14.5;
+const DEFAULT_BCG_TRAVEL_M = 0.088;
+const DEFAULT_MAG_DROP_M = 0.24;
 
-const TRANSLUCENT_SHELLS = new Set([
+const DEFAULT_TRANSLUCENT_SHELLS = [
   "UpperReceiver",
   "BufferTube",
   "Muzzle_Suppressor_Shell",
-]);
+  "DustCover",
+  "TubeMagazine",
+  "MotorHousing",
+  "Slide",
+];
 
-const INTERNAL_AMBER_PARTS = new Set([
+const DEFAULT_INTERNAL_AMBER_PARTS = [
   "BoltCarrierGroup",
   "BufferWeight",
   "BufferSpring",
+  "RecoilSpring",
+  "StrikerAssembly",
+  "TiltingBarrel",
   "Trigger",
   "Muzzle_Suppressor_Baffles",
   "ChamberRound_556",
-]);
+  "PumpForend",
+  "ActionBars",
+  "LoadingGate",
+  "TubeShells",
+  "BarrelCluster",
+  "DriveMotor",
+];
 
-const ACCENT_CONTROL_PARTS = new Set([
+const DEFAULT_ACCENT_CONTROL_PARTS = [
   "ChargingHandle",
   "EjectionPortCover",
   "FireSelector",
   "BoltCatch",
+  "SlideStop",
+  "MagCatch",
   "Magazine_STANAG",
-]);
+];
 
-const SELECTOR_ANGLES = {
+const DEFAULT_SELECTOR_ANGLES = {
   safe: 0.0,
   semi: Math.PI * 0.5,
   burst: Math.PI * 0.78,
   auto: Math.PI,
+  pump: Math.PI * 0.5,
+  low: Math.PI * 0.5,
+  high: Math.PI,
 };
 
 const SURFACE_RESTITUTION = {
@@ -55,7 +73,7 @@ const SURFACE_RESTITUTION = {
   dirt: 0.16,
 };
 
-const CAMERA_PRESETS = {
+const DEFAULT_CAMERA_PRESETS = {
   tac34: {
     pos: new THREE.Vector3(0.46, 0.17, 0.68),
     target: new THREE.Vector3(0.05, 0.01, 0.0),
@@ -82,6 +100,35 @@ const CAMERA_PRESETS = {
     fov: 42,
   },
 };
+
+function toVec3(val, fallback) {
+  if (val instanceof THREE.Vector3) return val.clone();
+  if (Array.isArray(val) && val.length >= 3) {
+    return new THREE.Vector3(Number(val[0]) || 0, Number(val[1]) || 0, Number(val[2]) || 0);
+  }
+  if (val && typeof val === "object" && "x" in val && "y" in val && "z" in val) {
+    return new THREE.Vector3(Number(val.x) || 0, Number(val.y) || 0, Number(val.z) || 0);
+  }
+  return fallback.clone();
+}
+
+function parseHexColor(val, fallbackHex) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string") {
+    const cleaned = val.trim().replace(/^#/, "");
+    const parsed = parseInt(cleaned, 16);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallbackHex;
+}
+
+function cloneCameraPresets(src) {
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    out[k] = { pos: v.pos.clone(), target: v.target.clone(), fov: v.fov };
+  }
+  return out;
+}
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -121,19 +168,47 @@ export class FirearmScene3D {
     this.scene.fog = new THREE.FogExp2(0x070b0f, 0.22);
 
     this.camera = new THREE.PerspectiveCamera(36, this.width / this.height, 0.02, 30);
-    this.camera.position.copy(CAMERA_PRESETS.tac34.pos);
+    this.camera.position.copy(DEFAULT_CAMERA_PRESETS.tac34.pos);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.minDistance = 0.16;
-    this.controls.maxDistance = 2.6;
+    this.controls.minDistance = 0.12;
+    this.controls.maxDistance = 3.6;
     this.controls.maxPolarAngle = Math.PI * 0.62;
-    this.controls.target.copy(CAMERA_PRESETS.tac34.target);
+    this.controls.target.copy(DEFAULT_CAMERA_PRESETS.tac34.target);
     this.controls.update();
 
     this.activeCameraPreset = "tac34";
     this.cameraTween = null;
+
+    // Active per-weapon profile & scene3d configuration (exact M4A1 defaults)
+    this.profile = null;
+    this.activeWeaponId = "m4a1";
+    this.actionType = "closed_bolt_auto";
+    this.floorY = DEFAULT_FLOOR_Y;
+    this.baseBarrelIn = DEFAULT_BASE_BARREL_IN;
+    this.barrelRangeIn = [10.3, 20.0];
+    this.rpmRange = [600, 1050];
+    this.recoilScale = 1.0;
+    this.climbScale = 1.0;
+    this.boltTravelM = DEFAULT_BCG_TRAVEL_M;
+    this.magDropM = DEFAULT_MAG_DROP_M;
+    this.magRockAngleRad = 0.14;
+    this.barrelReciprocateM = 0.0;
+    this.pumpTravelM = 0.095;
+    this.casingColorHex = 0xe6b84c;
+    this.isRedShotshell = false;
+    this.casingScale = 1.0;
+    this.muzzleTipOffsetsM = null;
+    this.brakeJetOffsetM = -0.012;
+    this.selectorAngles = { ...DEFAULT_SELECTOR_ANGLES };
+    this.cameraPresets = cloneCameraPresets(DEFAULT_CAMERA_PRESETS);
+    this.translucentNodes = new Set(DEFAULT_TRANSLUCENT_SHELLS);
+    this.internalNodes = new Set(DEFAULT_INTERNAL_AMBER_PARTS);
+    this.accentNodes = new Set(DEFAULT_ACCENT_CONTROL_PARTS);
+    this.opaqueNodes = new Set();
+    this._loadSeq = 0;
 
     this.controls.addEventListener("start", () => {
       // Yield immediately to manual user orbit/zoom.
@@ -158,11 +233,19 @@ export class FirearmScene3D {
     this.rest = new Map();
     this.barrelBounds = { minX: 0.08, maxX: 0.44, length: 0.36 };
     this.suppressorExitOffsetX = 0.165;
+    this._barrelScaleBasePosX = 0;
+    this._muzzleAnchorBasePosX = 0;
+    this._muzzleAnchorIsBarrelChild = false;
+    this._chIsBcgChild = false;
+
+    // Auto-discovered articulated node cache (refreshed on model mount)
+    this.partNodes = {};
 
     // Materials cached for dynamic thermal/state highlights
     this.baffleMaterials = [];
     this.boltCatchMaterials = [];
     this.bcgMaterials = [];
+    this.barrelClusterMaterials = [];
 
     // Weapon visual & mechanical state
     this.state = {
@@ -177,6 +260,9 @@ export class FirearmScene3D {
       dustCoverOpen: false,
       magInserted: true,
       triggerHeld: false,
+      needsPump: false,
+      motorNorm: 0.0,
+      barrelSpinRpm: 0.0,
     };
 
     // Kinematic animation states
@@ -200,11 +286,22 @@ export class FirearmScene3D {
     this.rackTimer = 0;
     this.rackDuration = 0.42;
 
+    // Weapon-specific articulation timers (M870 pump/gate, M82 short recoil, M134 rotary)
+    this.pumpTravel = 0;
+    this.loadingGateTimer = 0;
+    this.loadingGateDuration = 0.24;
+    this.barrelKick = 0;
+    this.barrelKickTimer = 0;
+    this.barrelKickDuration = 0.14;
+    this.barrelSpinAngle = 0;
+    this.visualSpinRpm = 0;
+    this.barrelHeat = 0;
+
     this.dustCoverAngle = 0;
     this.triggerAngle = 0;
     this.triggerPulse = 0;
     this.triggerBlockedTimer = 0;
-    this.selectorAngle = SELECTOR_ANGLES.semi;
+    this.selectorAngle = DEFAULT_SELECTOR_ANGLES.semi;
     this.boltCatchAngle = 0;
     this.magDrop = 0;
     this.magDropTarget = 0;
@@ -283,7 +380,8 @@ export class FirearmScene3D {
   _setupFloorReticleGrid() {
     const floorGroup = new THREE.Group();
     floorGroup.name = "ReticleFloorGrid";
-    floorGroup.position.y = FLOOR_Y;
+    floorGroup.position.y = this.floorY;
+    this.floorGroup = floorGroup;
 
     // Subtle dark datum base disk
     const diskGeo = new THREE.CircleGeometry(1.65, 64);
@@ -456,11 +554,13 @@ export class FirearmScene3D {
     });
 
     const jetRight = new THREE.Mesh(jetConeGeo, this.vfxBrakeMat);
-    jetRight.position.set(-0.012, 0, 0.01);
+    jetRight.position.set(this.brakeJetOffsetM, 0, 0.01);
     jetRight.rotation.y = -0.09; // +95° from +X muzzle axis
     const jetLeft = new THREE.Mesh(jetConeGeo, this.vfxBrakeMat);
-    jetLeft.position.set(-0.012, 0, -0.01);
+    jetLeft.position.set(this.brakeJetOffsetM, 0, -0.01);
     jetLeft.rotation.y = Math.PI + 0.09; // -95° from +X muzzle axis
+    this.vfxBrakeJetR = jetRight;
+    this.vfxBrakeJetL = jetLeft;
 
     // Inner white-hot lateral cores
     const innerJetGeo = new THREE.ConeGeometry(0.014, 0.12, 10);
@@ -472,6 +572,8 @@ export class FirearmScene3D {
     const innerLeft = new THREE.Mesh(innerJetGeo, this.vfxCoreMat);
     innerLeft.position.copy(jetLeft.position);
     innerLeft.rotation.copy(jetLeft.rotation);
+    this.vfxBrakeInnerR = innerRight;
+    this.vfxBrakeInnerL = innerLeft;
 
     // Twin lateral shock rings
     const sideRingGeo = new THREE.RingGeometry(0.018, 0.025, 28);
@@ -484,9 +586,9 @@ export class FirearmScene3D {
       side: THREE.DoubleSide,
     });
     this.vfxBrakeRingR = new THREE.Mesh(sideRingGeo, this.vfxBrakeRingMat);
-    this.vfxBrakeRingR.position.set(-0.015, 0, 0.04);
+    this.vfxBrakeRingR.position.set(this.brakeJetOffsetM - 0.003, 0, 0.04);
     this.vfxBrakeRingL = new THREE.Mesh(sideRingGeo, this.vfxBrakeRingMat);
-    this.vfxBrakeRingL.position.set(-0.015, 0, -0.04);
+    this.vfxBrakeRingL.position.set(this.brakeJetOffsetM - 0.003, 0, -0.04);
 
     // Subdued forward muzzle tip flash for brake
     const brakeFwd = new THREE.Mesh(coreGeo, this.vfxBrakeMat);
@@ -550,20 +652,175 @@ export class FirearmScene3D {
       });
       const mesh = new THREE.Mesh(sparkGeo, mat);
       mesh.visible = false;
-      mesh.position.y = FLOOR_Y + 0.003;
+      mesh.position.y = this.floorY + 0.003;
       this.scene.add(mesh);
       this.sparkPool.push({ mesh, mat, active: false, age: 0, duration: 0.34, scaleMax: 3.5 });
     }
   }
 
-  async loadModel(modelUrl = "./firearms/m4a1/model.glb") {
+  /**
+   * Apply per-firearm `profile.json` + `profile.scene3d` camera presets, floor height,
+   * recoil/articulation scales, casing tint, and CAD node classification lists.
+   */
+  applyProfile(profile) {
+    if (!profile || typeof profile !== "object") return;
+    const prevId = this.activeWeaponId;
+    this.profile = profile;
+    this.activeWeaponId = profile.id || "m4a1";
+    this.actionType = profile.actionType || "closed_bolt_auto";
+
+    const s3 = profile.scene3d && typeof profile.scene3d === "object" ? profile.scene3d : {};
+
+    this.floorY = Number.isFinite(Number(s3.floorY)) ? Number(s3.floorY) : DEFAULT_FLOOR_Y;
+    if (this.floorGroup) {
+      this.floorGroup.position.y = this.floorY;
+    }
+
+    this.baseBarrelIn = Number.isFinite(Number(profile.defaultBarrelLengthIn))
+      ? Number(profile.defaultBarrelLengthIn)
+      : DEFAULT_BASE_BARREL_IN;
+    if (Array.isArray(profile.barrelLengthInBounds) && profile.barrelLengthInBounds.length >= 2) {
+      this.barrelRangeIn = [
+        Number(profile.barrelLengthInBounds[0]) || 2.0,
+        Number(profile.barrelLengthInBounds[1]) || 40.0,
+      ];
+    } else {
+      this.barrelRangeIn = [Math.min(2.0, this.baseBarrelIn), Math.max(40.0, this.baseBarrelIn)];
+    }
+    if (Array.isArray(profile.rpmBounds) && profile.rpmBounds.length >= 2) {
+      this.rpmRange = [
+        Number(profile.rpmBounds[0]) || 30,
+        Number(profile.rpmBounds[1]) || 4500,
+      ];
+    } else {
+      this.rpmRange = [30, 4500];
+    }
+
+    this.recoilScale = Number.isFinite(Number(s3.recoilScale)) ? Number(s3.recoilScale) : 1.0;
+    this.climbScale = Number.isFinite(Number(s3.climbScale)) ? Number(s3.climbScale) : 1.0;
+    this.boltTravelM = Number.isFinite(Number(s3.boltTravelM))
+      ? Number(s3.boltTravelM)
+      : Number.isFinite(Number(profile.kinematics?.boltTravelM))
+        ? Number(profile.kinematics.boltTravelM)
+        : DEFAULT_BCG_TRAVEL_M;
+    this.magDropM = Number.isFinite(Number(s3.magDropM))
+      ? Number(s3.magDropM)
+      : DEFAULT_MAG_DROP_M;
+    this.magRockAngleRad = Number.isFinite(Number(s3.magRockAngleDeg))
+      ? (Number(s3.magRockAngleDeg) * Math.PI) / 180
+      : 0.14;
+    this.barrelReciprocateM = Number.isFinite(Number(s3.barrelReciprocateM))
+      ? Number(s3.barrelReciprocateM)
+      : 0.0;
+    this.pumpTravelM = Number.isFinite(Number(s3.pumpTravelM)) ? Number(s3.pumpTravelM) : 0.095;
+    this.rackDuration =
+      this.actionType === "pump_action"
+        ? (Number(profile.pump?.pumpCompleteMs) || 365) * 0.001
+        : (Number(profile.timelines?.rackBoltMs?.complete) || 400) * 0.001;
+
+    const shellType = String(profile.brassPhysics?.shellType || "").toLowerCase();
+    const defaultCasingHex = shellType.includes("red") ? 0xc92a2a : 0xe6b84c;
+    this.casingColorHex = parseHexColor(s3.casingColor, defaultCasingHex);
+    this.isRedShotshell =
+      shellType.includes("red") ||
+      shellType.includes("shotshell") ||
+      String(s3.casingColor || "").toLowerCase() === "#c92a2a";
+    this.casingScale = Number.isFinite(Number(s3.casingScale)) ? Number(s3.casingScale) : 1.0;
+    this.muzzleTipOffsetsM =
+      s3.muzzleTipOffsetsM && typeof s3.muzzleTipOffsetsM === "object"
+        ? s3.muzzleTipOffsetsM
+        : null;
+    this.brakeJetOffsetM = Number.isFinite(Number(s3.brakeJetOffsetM))
+      ? Number(s3.brakeJetOffsetM)
+      : -0.012;
+
+    if (this.vfxBrakeJetR) this.vfxBrakeJetR.position.x = this.brakeJetOffsetM;
+    if (this.vfxBrakeJetL) this.vfxBrakeJetL.position.x = this.brakeJetOffsetM;
+    if (this.vfxBrakeInnerR) this.vfxBrakeInnerR.position.x = this.brakeJetOffsetM;
+    if (this.vfxBrakeInnerL) this.vfxBrakeInnerL.position.x = this.brakeJetOffsetM;
+    if (this.vfxBrakeRingR) this.vfxBrakeRingR.position.x = this.brakeJetOffsetM - 0.003;
+    if (this.vfxBrakeRingL) this.vfxBrakeRingL.position.x = this.brakeJetOffsetM - 0.003;
+
+    // Selector angles (support custom per-weapon angles such as AKM downward stamped paddle)
+    this.selectorAngles = { ...DEFAULT_SELECTOR_ANGLES };
+    if (s3.selectorAngles && typeof s3.selectorAngles === "object") {
+      for (const [mode, ang] of Object.entries(s3.selectorAngles)) {
+        if (Number.isFinite(Number(ang))) {
+          this.selectorAngles[mode] = Number(ang);
+        }
+      }
+    }
+
+    // Node classification sets
+    this.translucentNodes = Array.isArray(s3.translucentNodes)
+      ? new Set([...s3.translucentNodes, "Muzzle_Suppressor_Shell"])
+      : new Set(DEFAULT_TRANSLUCENT_SHELLS);
+    this.internalNodes = Array.isArray(s3.internalNodes)
+      ? new Set(s3.internalNodes)
+      : new Set(DEFAULT_INTERNAL_AMBER_PARTS);
+    this.accentNodes = Array.isArray(s3.accentNodes)
+      ? new Set(s3.accentNodes)
+      : new Set(DEFAULT_ACCENT_CONTROL_PARTS);
+    this.opaqueNodes = new Set(Array.isArray(s3.opaqueNodes) ? s3.opaqueNodes : []);
+
+    // Per-weapon camera presets
+    this.cameraPresets = cloneCameraPresets(DEFAULT_CAMERA_PRESETS);
+    if (s3.cameraPresets && typeof s3.cameraPresets === "object") {
+      for (const [presetId, spec] of Object.entries(s3.cameraPresets)) {
+        if (!spec || typeof spec !== "object") continue;
+        const base = DEFAULT_CAMERA_PRESETS[presetId] || DEFAULT_CAMERA_PRESETS.tac34;
+        this.cameraPresets[presetId] = {
+          pos: toVec3(spec.pos, base.pos),
+          target: toVec3(spec.target, base.target),
+          fov: Number.isFinite(Number(spec.fov)) ? Number(spec.fov) : base.fov,
+        };
+      }
+    }
+
+    // Smoothly frame the newly selected firearm
+    if (this.activeWeaponId !== prevId || s3.cameraPresets) {
+      this.setCameraPreset(this.activeCameraPreset || "tac34");
+    }
+  }
+
+  _disposeObjectTree(root) {
+    if (!root) return;
+    const disposedGeos = new Set();
+    const disposedMats = new Set();
+    root.traverse((obj) => {
+      if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+        disposedGeos.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
+      }
+    });
+  }
+
+  async loadModel(modelUrl = "./firearms/m4a1/model.glb", profile = null) {
+    if (profile) {
+      this.applyProfile(profile);
+    }
+    const seq = ++this._loadSeq;
     const loader = new GLTFLoader();
     try {
       const gltf = await new Promise((resolve, reject) => {
         loader.load(modelUrl, resolve, undefined, reject);
       });
+      if (seq !== this._loadSeq || this._disposed) {
+        this._disposeObjectTree(gltf.scene);
+        return;
+      }
       this._mountWeaponScene(gltf.scene, false);
     } catch (err) {
+      if (seq !== this._loadSeq || this._disposed) return;
       console.warn(
         `[scene-3d] Could not load "${modelUrl}" (${err?.message || err}); using procedural CAD hologram fallback.`
       );
@@ -575,7 +832,37 @@ export class FirearmScene3D {
   _mountWeaponScene(rootObj, isFallback) {
     if (this.modelRoot) {
       this.weaponRecoilGroup.remove(this.modelRoot);
+      this._disposeObjectTree(this.modelRoot);
+      this.modelRoot = null;
     }
+
+    // Reset transient kinematic animations when swapping weapon geometry
+    this.recoilX = 0;
+    this.recoilVelX = 0;
+    this.recoilPitch = 0;
+    this.recoilPitchVel = 0;
+    this.recoilYaw = 0;
+    this.recoilYawVel = 0;
+    this.bcgTravel = 0;
+    this.bcgCycling = false;
+    this.rackActive = false;
+    this.pumpTravel = 0;
+    this.loadingGateTimer = 0;
+    this.barrelKick = 0;
+    this.barrelKickTimer = 0;
+    this.barrelSpinAngle = 0;
+    this.visualSpinRpm = 0;
+    this.barrelHeat = 0;
+    this.baffleHeat = 0;
+    this.vfx.timer = 0;
+    this.vfx.ringTimer = 0;
+    this.vfx.smokeTimer = 0;
+    this.vfxA2Group.visible = false;
+    this.vfxBrakeGroup.visible = false;
+    this.vfxSuppGroup.visible = false;
+    this.vfxShockRing.visible = false;
+    this.muzzleLight.intensity = 0;
+
     this.modelRoot = rootObj;
     this.isFallbackModel = isFallback;
     this.nodes.clear();
@@ -583,6 +870,7 @@ export class FirearmScene3D {
     this.baffleMaterials = [];
     this.boltCatchMaterials = [];
     this.bcgMaterials = [];
+    this.barrelClusterMaterials = [];
 
     this.weaponRecoilGroup.add(rootObj);
 
@@ -592,6 +880,33 @@ export class FirearmScene3D {
         this.nodes.set(obj.name, obj);
       }
     });
+
+    // Discover weapon-specific articulation nodes cleanly
+    this.partNodes = {
+      bcg: this._getNode("BoltCarrierGroup"),
+      slide: this._getNode("Slide"),
+      tiltingBarrel: this._getNode("TiltingBarrel"),
+      bufWeight: this._getNode("BufferWeight"),
+      spring: this._getNode("BufferSpring") || this._getNode("RecoilSpring"),
+      chargingHandle: this._getNode("ChargingHandle"),
+      dustCover: this._getNode("EjectionPortCover"),
+      trigger: this._getNode("Trigger"),
+      selector: this._getNode("FireSelector"),
+      boltCatch: this._getNode("BoltCatch") || this._getNode("SlideStop"),
+      magazine: this._getNode("Magazine_STANAG") || this._findNodeByPrefix("Magazine_"),
+      chamberRound: this._getNode("ChamberRound_556") || this._findNodeByPrefix("ChamberRound"),
+      pumpForend: this._getNode("PumpForend"),
+      actionBars: this._getNode("ActionBars"),
+      loadingGate: this._getNode("LoadingGate"),
+      barrelCluster: this._getNode("BarrelCluster"),
+      driveMotor: this._getNode("DriveMotor"),
+      barrel: this._getNode("Barrel_Assembly"),
+      muzzleAnchor: this._getNode("MuzzleAnchor"),
+      casingProto:
+        this._getNode("BrassCasing_556") ||
+        this._findNodeByPrefix("BrassCasing") ||
+        this._findNodeByPrefix("Shotshell"),
+    };
 
     // Collect mesh list BEFORE appending EdgesGeometry wireframe children
     const meshes = [];
@@ -619,11 +934,24 @@ export class FirearmScene3D {
       });
     }
 
+    // Parenting checks to prevent double-translation on reciprocating handles / barrels
+    this._muzzleAnchorIsBarrelChild = Boolean(
+      this.partNodes.barrel &&
+        this.partNodes.muzzleAnchor &&
+        this._hasAncestor(this.partNodes.muzzleAnchor, this.partNodes.barrel.name)
+    );
+    this._chIsBcgChild = Boolean(
+      this.partNodes.bcg &&
+        this.partNodes.chargingHandle &&
+        this._hasAncestor(this.partNodes.chargingHandle, this.partNodes.bcg.name)
+    );
+
     // Compute Barrel_Assembly local X bounds for exact rear-pinned scaling
-    const barrel = this._getNode("Barrel_Assembly");
+    const barrel = this.partNodes.barrel;
+    this.barrelBounds = { minX: 0.08, maxX: 0.44, length: 0.36 };
     if (barrel) {
       const box = this._computeLocalBounds(barrel);
-      if (box && isFinite(box.min.x) && isFinite(box.max.x) && box.max.x - box.min.x > 0.05) {
+      if (box && isFinite(box.min.x) && isFinite(box.max.x) && box.max.x - box.min.x > 0.03) {
         this.barrelBounds = {
           minX: box.min.x,
           maxX: box.max.x,
@@ -633,6 +961,7 @@ export class FirearmScene3D {
     }
 
     // Measure Suppressor shell length relative to MuzzleAnchor for accurate VFX exit
+    this.suppressorExitOffsetX = 0.165;
     const suppShell = this._getNode("Muzzle_Suppressor_Shell");
     if (suppShell) {
       const box = this._computeLocalBounds(suppShell);
@@ -641,7 +970,7 @@ export class FirearmScene3D {
       }
     }
 
-    // Build 32-instance brass casing pool from BrassCasing_556 prototype
+    // Build 32-instance brass / shotshell casing pool from discovered prototype
     this._setupBrassPool();
 
     // Apply current weapon configuration (barrel length, muzzle device, selector, chamber round)
@@ -659,10 +988,14 @@ export class FirearmScene3D {
       dustCoverOpen: this.state.dustCoverOpen,
       magInserted: this.state.magInserted,
       fireMode: this.state.fireMode,
+      needsPump: this.state.needsPump,
+      motorNorm: this.state.motorNorm,
+      barrelSpinRpm: this.state.barrelSpinRpm,
     });
 
     if (typeof this.onModelLoaded === "function") {
       this.onModelLoaded({
+        weaponId: this.activeWeaponId,
         isFallback,
         nodeNames: Array.from(this.nodes.keys()),
       });
@@ -670,13 +1003,39 @@ export class FirearmScene3D {
   }
 
   _classifyNodeRole(mesh) {
+    // 1. Casing prototypes are always hidden from weapon mesh rendering and instanced separately.
     let cur = mesh;
     while (cur) {
       const n = cur.name || "";
-      if (n === "BrassCasing_556") return "brassPrototype";
-      if (TRANSLUCENT_SHELLS.has(n)) return "translucent";
-      if (INTERNAL_AMBER_PARTS.has(n)) return "internalAmber";
-      if (ACCENT_CONTROL_PARTS.has(n)) return "accentControl";
+      if (n.startsWith("BrassCasing") || n.startsWith("Shotshell")) {
+        return "brassPrototype";
+      }
+      cur = cur.parent;
+    }
+
+    // 2. Nearest-ancestor classification wins (so sights/Optic_RMR parented to a translucent Slide
+    //    and Muzzle_A2/Muzzle_Brake parented to TiltingBarrel stay opaque!).
+    cur = mesh;
+    while (cur) {
+      const n = cur.name || "";
+      if (
+        this.opaqueNodes.has(n) ||
+        n === "Muzzle_A2" ||
+        n === "Muzzle_Brake" ||
+        n.startsWith("Optic_") ||
+        n.includes("Sight")
+      ) {
+        return "opaqueShell";
+      }
+      if (this.internalNodes.has(n) || n.startsWith("ChamberRound")) {
+        return "internalAmber";
+      }
+      if (this.accentNodes.has(n) || n.startsWith("Magazine_")) {
+        return "accentControl";
+      }
+      if (this.translucentNodes.has(n)) {
+        return "translucent";
+      }
       cur = cur.parent;
     }
     return "opaqueShell";
@@ -688,7 +1047,7 @@ export class FirearmScene3D {
     const origName = String(origMat?.name || "").toLowerCase();
     const isOpticLens =
       origName.includes("optic_lens") ||
-      (this._hasAncestor(mesh, "Optic_Holo") &&
+      (this._hasAncestorPrefix(mesh, "Optic_") &&
         (origName.includes("lens") ||
           origName.includes("glass") ||
           origMat?.transparent ||
@@ -734,25 +1093,28 @@ export class FirearmScene3D {
       edgeColor = 0x38f29c;
       edgeOpacity = 0.88;
     } else if (role === "internalAmber") {
-      const isRound = nodeName === "ChamberRound_556";
-      const isSpring = nodeName === "BufferSpring";
+      const isRound = nodeName.startsWith("ChamberRound");
+      const isRedRound = (isRound || nodeName === "TubeShells") && this.isRedShotshell;
+      const isSpring = nodeName === "BufferSpring" || nodeName === "RecoilSpring";
       const isBaffles = nodeName === "Muzzle_Suppressor_Baffles";
+      const isBarrelCluster = nodeName === "BarrelCluster";
       mat = new THREE.MeshStandardMaterial({
-        color: isRound ? 0xb8893a : 0x3a2208,
-        emissive: isRound ? 0xd97706 : 0xf59e0b,
-        emissiveIntensity: isSpring ? 1.15 : isBaffles ? 0.72 : 0.92,
-        roughness: isRound ? 0.3 : 0.36,
-        metalness: 0.72,
+        color: isRedRound ? 0xc92a2a : isRound ? 0xb8893a : isBarrelCluster ? 0x262018 : 0x3a2208,
+        emissive: isRedRound ? 0x991b1b : isRound ? 0xd97706 : 0xf59e0b,
+        emissiveIntensity: isSpring ? 1.15 : isBaffles ? 0.72 : isBarrelCluster ? 0.52 : 0.92,
+        roughness: isRedRound ? 0.38 : isRound ? 0.3 : 0.36,
+        metalness: isRedRound ? 0.32 : 0.72,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       });
       mesh.renderOrder = 1;
-      edgeColor = isRound ? 0xfde68a : 0xfbbf24;
+      edgeColor = isRedRound ? 0xfca5a5 : isRound ? 0xfde68a : 0xfbbf24;
       edgeOpacity = 0.9;
 
       if (isBaffles) this.baffleMaterials.push(mat);
-      if (nodeName === "BoltCarrierGroup") this.bcgMaterials.push(mat);
+      if (nodeName === "BoltCarrierGroup" || nodeName === "PumpForend") this.bcgMaterials.push(mat);
+      if (isBarrelCluster) this.barrelClusterMaterials.push(mat);
     } else if (role === "accentControl") {
       mat = new THREE.MeshStandardMaterial({
         color: 0x16202a,
@@ -767,7 +1129,7 @@ export class FirearmScene3D {
       mesh.renderOrder = 2;
       edgeColor = 0x5ef7b5;
       edgeOpacity = 0.76;
-      if (nodeName === "BoltCatch") {
+      if (nodeName === "BoltCatch" || nodeName === "SlideStop") {
         this.boltCatchMaterials.push(mat);
       }
     } else {
@@ -814,19 +1176,41 @@ export class FirearmScene3D {
     return false;
   }
 
+  _hasAncestorPrefix(obj, prefix) {
+    let cur = obj;
+    while (cur) {
+      if (cur.name && cur.name.startsWith(prefix)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
   _nearestNamedPart(obj) {
     let cur = obj;
     while (cur) {
+      const n = cur.name || "";
       if (
-        TRANSLUCENT_SHELLS.has(cur.name) ||
-        INTERNAL_AMBER_PARTS.has(cur.name) ||
-        ACCENT_CONTROL_PARTS.has(cur.name)
+        this.translucentNodes.has(n) ||
+        this.internalNodes.has(n) ||
+        this.accentNodes.has(n) ||
+        this.opaqueNodes.has(n) ||
+        n.startsWith("ChamberRound") ||
+        n.startsWith("Magazine_") ||
+        n.startsWith("Optic_")
       ) {
-        return cur.name;
+        return n;
       }
       cur = cur.parent;
     }
     return obj.name || "";
+  }
+
+  _findNodeByPrefix(prefix) {
+    const lower = prefix.toLowerCase();
+    for (const [k, v] of this.nodes.entries()) {
+      if (k.toLowerCase().startsWith(lower)) return v;
+    }
+    return null;
   }
 
   _computeLocalBounds(obj) {
@@ -852,12 +1236,14 @@ export class FirearmScene3D {
   _setupBrassPool() {
     if (this.brassInstanced) {
       this.scene.remove(this.brassInstanced);
+      if (this.brassInstanced.geometry) this.brassInstanced.geometry.dispose();
+      if (this.brassInstanced.material) this.brassInstanced.material.dispose();
       this.brassInstanced.dispose();
       this.brassInstanced = null;
     }
 
     let brassGeo = null;
-    const proto = this._getNode("BrassCasing_556");
+    const proto = this.partNodes.casingProto || this._getNode("BrassCasing_556");
     if (proto) {
       proto.visible = false;
       proto.traverse((child) => {
@@ -882,13 +1268,21 @@ export class FirearmScene3D {
       brassGeo.rotateZ(Math.PI / 2);
     }
 
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xe6b84c,
-      emissive: 0x8a5209,
-      emissiveIntensity: 0.72,
-      roughness: 0.28,
-      metalness: 0.88,
-    });
+    const brassMat = this.isRedShotshell
+      ? new THREE.MeshStandardMaterial({
+          color: this.casingColorHex,
+          emissive: 0x5c1111,
+          emissiveIntensity: 0.65,
+          roughness: 0.36,
+          metalness: 0.28,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: this.casingColorHex,
+          emissive: 0x8a5209,
+          emissiveIntensity: 0.72,
+          roughness: 0.28,
+          metalness: 0.88,
+        });
 
     this.brassInstanced = new THREE.InstancedMesh(brassGeo, brassMat, BRASS_POOL_SIZE);
     this.brassInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -930,7 +1324,8 @@ export class FirearmScene3D {
    */
   applyConfig(cfg = {}) {
     if (cfg.barrelLengthIn != null) {
-      this.state.barrelLengthIn = clamp(Number(cfg.barrelLengthIn) || 14.5, 10.3, 20.0);
+      const [bMin, bMax] = this.barrelRangeIn;
+      this.state.barrelLengthIn = clamp(Number(cfg.barrelLengthIn) || this.baseBarrelIn, bMin, bMax);
     }
     if (cfg.muzzleDevice) {
       this.state.muzzleDevice = cfg.muzzleDevice;
@@ -942,40 +1337,44 @@ export class FirearmScene3D {
       this.state.floorSurface = cfg.floorSurface;
     }
     if (cfg.rpm != null) {
-      this.state.rpm = clamp(Number(cfg.rpm) || 820, 600, 1050);
+      const [rMin, rMax] = this.rpmRange;
+      this.state.rpm = clamp(Number(cfg.rpm) || 820, rMin, rMax);
     }
     if (cfg.bufferTwang != null) {
-      this.state.bufferTwang = clamp(Number(cfg.bufferTwang) || 0.75, 0, 1.5);
+      this.state.bufferTwang = clamp(Number(cfg.bufferTwang) || 0, 0, 1.5);
     }
 
     this._syncBarrelAndMuzzle();
   }
 
   _syncBarrelAndMuzzle() {
-    const deltaM = (this.state.barrelLengthIn - BASE_BARREL_IN) * INCH_TO_M;
+    const deltaM = (this.state.barrelLengthIn - this.baseBarrelIn) * INCH_TO_M;
 
-    const barrel = this._getNode("Barrel_Assembly");
-    const barrelRest = this.rest.get("Barrel_Assembly");
+    const barrel = this.partNodes.barrel || this._getNode("Barrel_Assembly");
+    const barrelRest = barrel ? this.rest.get(barrel.name) : null;
     let scaleFactor = 1.0;
     if (barrel && barrelRest) {
-      const baseLen = Math.max(0.15, this.barrelBounds.length);
-      scaleFactor = clamp((baseLen + deltaM) / baseLen, 0.55, 1.65);
+      const baseLen = Math.max(0.05, this.barrelBounds.length);
+      scaleFactor = clamp((baseLen + deltaM) / baseLen, 0.5, 1.75);
       const s0 = barrelRest.scale.x;
       const s1 = s0 * scaleFactor;
       barrel.scale.x = s1;
       // Pin rear end of barrel cleanly inside upper receiver regardless of pivot origin
-      barrel.position.x = barrelRest.position.x + (s0 - s1) * this.barrelBounds.minX;
+      this._barrelScaleBasePosX = barrelRest.position.x + (s0 - s1) * this.barrelBounds.minX;
+      barrel.position.x = this._barrelScaleBasePosX - this.barrelKick * this.barrelReciprocateM;
     }
 
-    const anchor = this._getNode("MuzzleAnchor");
-    const anchorRest = this.rest.get("MuzzleAnchor");
+    const anchor = this.partNodes.muzzleAnchor || this._getNode("MuzzleAnchor");
+    const anchorRest = anchor ? this.rest.get(anchor.name) : null;
     if (anchor && anchorRest) {
-      if (barrel && anchor.parent === barrel) {
+      if (this._muzzleAnchorIsBarrelChild) {
         // Counter-scale if MuzzleAnchor is nested inside Barrel_Assembly so muzzle devices keep true proportions
         anchor.scale.x = anchorRest.scale.x / scaleFactor;
-        anchor.position.x = anchorRest.position.x;
+        this._muzzleAnchorBasePosX = anchorRest.position.x;
+        anchor.position.x = this._muzzleAnchorBasePosX;
       } else {
-        anchor.position.x = anchorRest.position.x + deltaM;
+        this._muzzleAnchorBasePosX = anchorRest.position.x + deltaM;
+        anchor.position.x = this._muzzleAnchorBasePosX - this.barrelKick * this.barrelReciprocateM;
       }
     }
 
@@ -995,13 +1394,23 @@ export class FirearmScene3D {
 
   _syncMuzzleVfxPosition() {
     const muzzleTip = this._getNode("MuzzleTip");
-    const anchor = this._getNode("MuzzleAnchor");
+    const anchor = this.partNodes.muzzleAnchor || this._getNode("MuzzleAnchor");
     const dev = this.state.muzzleDevice;
 
     this.weaponRecoilGroup.updateMatrixWorld(true);
     const invRecoil = this.weaponRecoilGroup.matrixWorld.clone().invert();
 
-    if (dev === "suppressor" && anchor) {
+    const customOffset =
+      this.muzzleTipOffsetsM && Number.isFinite(Number(this.muzzleTipOffsetsM[dev]))
+        ? Number(this.muzzleTipOffsetsM[dev])
+        : null;
+
+    if (customOffset !== null && anchor) {
+      this._tmpVecA.set(customOffset, 0, 0);
+      anchor.localToWorld(this._tmpVecA);
+      this._tmpVecA.applyMatrix4(invRecoil);
+      this.vfxAnchor.position.copy(this._tmpVecA);
+    } else if (dev === "suppressor" && anchor) {
       this._tmpVecA.set(this.suppressorExitOffsetX, 0, 0);
       anchor.localToWorld(this._tmpVecA);
       this._tmpVecA.applyMatrix4(invRecoil);
@@ -1013,10 +1422,10 @@ export class FirearmScene3D {
     } else if (anchor) {
       anchor.getWorldPosition(this._tmpVecA);
       this._tmpVecA.applyMatrix4(invRecoil);
-      this._tmpVecA.x += dev === "suppressor" ? 0.165 : 0.048;
+      this._tmpVecA.x += dev === "suppressor" ? this.suppressorExitOffsetX : 0.048;
       this.vfxAnchor.position.copy(this._tmpVecA);
     } else {
-      const deltaM = (this.state.barrelLengthIn - BASE_BARREL_IN) * INCH_TO_M;
+      const deltaM = (this.state.barrelLengthIn - this.baseBarrelIn) * INCH_TO_M;
       this.vfxAnchor.position.set(0.47 + deltaM + (dev === "suppressor" ? 0.13 : 0), 0.032, 0);
     }
     this.muzzleLight.position.copy(this.vfxAnchor.position);
@@ -1028,14 +1437,32 @@ export class FirearmScene3D {
     if (ws.boltLockedOpen != null) this.state.boltLockedOpen = Boolean(ws.boltLockedOpen);
     if (ws.chambered != null) this.state.chambered = Boolean(ws.chambered);
     if (ws.dustCoverOpen != null) this.state.dustCoverOpen = Boolean(ws.dustCoverOpen);
+    if (ws.needsPump != null) this.state.needsPump = Boolean(ws.needsPump);
+    if (ws.motorNorm != null && Number.isFinite(Number(ws.motorNorm))) {
+      this.state.motorNorm = clamp(Number(ws.motorNorm), 0, 1);
+    }
+    if (ws.barrelSpinRpm != null && Number.isFinite(Number(ws.barrelSpinRpm))) {
+      this.state.barrelSpinRpm = Math.max(0, Number(ws.barrelSpinRpm));
+    }
     if (ws.magInserted != null) {
       this.state.magInserted = Boolean(ws.magInserted);
       this.magDropTarget = this.state.magInserted ? 0 : 1;
     }
 
-    const roundNode = this._getNode("ChamberRound_556");
+    const roundNode = this.partNodes.chamberRound || this._getNode("ChamberRound_556");
     if (roundNode) {
-      roundNode.visible = this.state.chambered && !this.state.boltLockedOpen;
+      roundNode.visible =
+        (this.state.chambered || Boolean(ws.spentInChamber)) && !this.state.boltLockedOpen;
+    }
+  }
+
+  /** Streams 20 Hz AudioWorklet rotary telemetry (`motorNorm`, `barrelSpinRpm`) cleanly into 3D spin. */
+  applyTelemetry(msg = {}) {
+    if (msg.motorNorm != null && Number.isFinite(Number(msg.motorNorm))) {
+      this.state.motorNorm = clamp(Number(msg.motorNorm), 0, 1);
+    }
+    if (msg.barrelSpinRpm != null && Number.isFinite(Number(msg.barrelSpinRpm))) {
+      this.state.barrelSpinRpm = Math.max(0, Number(msg.barrelSpinRpm));
     }
   }
 
@@ -1053,6 +1480,7 @@ export class FirearmScene3D {
         this.triggerShot(evt);
         break;
       case "dryFire":
+      case "pumpRequired":
         this.triggerPulse = 1.0;
         break;
       case "blockedTrigger":
@@ -1071,6 +1499,9 @@ export class FirearmScene3D {
         break;
       case "rackBolt": {
         const stg = String(evt.stage || "pull").toLowerCase();
+        if (stg === "spin_test") {
+          break;
+        }
         if (stg === "pull" || stg === "pull_start") {
           this.triggerRackBolt(false);
         } else if (stg === "rear") {
@@ -1104,11 +1535,11 @@ export class FirearmScene3D {
   triggerShot(evt = {}) {
     const dev = evt.muzzleDevice || this.state.muzzleDevice || "a2";
     const isFrp = Boolean(evt.isFrp);
-    const barrelFactor = clamp(14.5 / (this.state.barrelLengthIn || 14.5), 0.78, 1.25);
+    const barrelFactor = clamp(this.baseBarrelIn / (this.state.barrelLengthIn || this.baseBarrelIn), 0.78, 1.25);
 
-    // 1. Weapon recoil & muzzle climb (tamed by brake, modulated by barrel length)
-    let kickScale = 1.0 * barrelFactor;
-    let climbScale = 1.0 * barrelFactor;
+    // 1. Weapon recoil & muzzle climb (scaled per firearm + barrel + muzzle device)
+    let kickScale = this.recoilScale * barrelFactor;
+    let climbScale = this.climbScale * barrelFactor;
     if (dev === "brake") {
       kickScale *= 0.82;
       climbScale *= 0.44; // Side-ported brake strongly tames muzzle climb
@@ -1117,27 +1548,56 @@ export class FirearmScene3D {
       climbScale *= 0.78;
     }
 
-    this.recoilVelX -= 0.42 * kickScale;
-    this.recoilPitchVel += (0.58 + Math.random() * 0.14) * climbScale;
-    this.recoilYawVel += (Math.random() - 0.5) * 0.14 * climbScale;
+    if (this.actionType === "rotary_electric") {
+      // Sustained Gatling buzz vibration without flying off-screen at 4000 RPM
+      this.recoilVelX -= 0.14 * kickScale;
+      this.recoilPitchVel += (0.12 + Math.random() * 0.08) * climbScale;
+      this.recoilYawVel += (Math.random() - 0.5) * 0.1 * climbScale;
+      this.barrelHeat = clamp(this.barrelHeat + 0.045, 0, 1.35);
+      if (evt.motorNorm != null) this.state.motorNorm = clamp(Number(evt.motorNorm), 0, 1);
+      if (evt.barrelSpinRpm != null) this.state.barrelSpinRpm = Math.max(0, Number(evt.barrelSpinRpm));
+    } else {
+      this.recoilVelX -= 0.42 * kickScale;
+      this.recoilPitchVel += (0.58 + Math.random() * 0.14) * climbScale;
+      this.recoilYawVel += (Math.random() - 0.5) * 0.14 * climbScale;
+    }
 
-    // 2. Bolt Carrier Group + Buffer Weight + Buffer Spring cycle
-    this.bcgCycling = true;
-    this.bcgCycleTimer = 0;
-    const cyclePeriod = 60 / Math.max(600, this.state.rpm || 820);
-    this.bcgCycleDuration = clamp(cyclePeriod * 0.86, 0.05, 0.095);
-    this.state.dustCoverOpen = true;
+    // 2. Bolt / Slide / Short-Recoil Barrel kinematics
+    if (this.actionType !== "pump_action" && this.actionType !== "rotary_electric") {
+      this.bcgCycling = true;
+      this.bcgCycleTimer = 0;
+      const cyclePeriod = 60 / Math.max(120, this.state.rpm || 820);
+      this.bcgCycleDuration =
+        this.actionType === "pistol_striker"
+          ? 0.048
+          : this.actionType === "short_recoil_heavy"
+            ? 0.135
+            : clamp(cyclePeriod * 0.86, 0.05, 0.095);
+      this.state.dustCoverOpen = true;
+    }
+    if (evt.barrelReciprocate || this.barrelReciprocateM > 0.0005) {
+      this.barrelKickTimer = 0.0001;
+    }
     this.triggerPulse = 1.0;
 
-    // Buffer spring axial twang excitation
-    this.twangAmp = Math.min(1.0, this.twangAmp + 0.55 * (0.35 + this.state.bufferTwang));
+    // Buffer spring axial twang excitation (only when firearm has buffer twang)
+    if (this.profile?.hasBufferTwang !== false) {
+      this.twangAmp = Math.min(1.0, this.twangAmp + 0.55 * (0.35 + this.state.bufferTwang));
+    }
 
     // 3. Muzzle VFX
     this._syncMuzzleVfxPosition();
     this.vfx.mode = dev;
     this.vfx.isFrp = isFrp;
     this.vfx.timer = 0.0001;
-    this.vfx.duration = dev === "suppressor" ? (isFrp ? 0.095 : 0.065) : 0.075;
+    this.vfx.duration =
+      this.actionType === "rotary_electric"
+        ? 0.042
+        : dev === "suppressor"
+          ? isFrp
+            ? 0.095
+            : 0.065
+          : 0.075;
     this.vfx.ringTimer = 0.0001;
     this.vfx.ringDuration = dev === "suppressor" ? (isFrp ? 0.24 : 0.18) : 0.23;
     this.vfx.smokeTimer = 0.0001;
@@ -1147,12 +1607,14 @@ export class FirearmScene3D {
       this.baffleHeat = clamp(this.baffleHeat + (isFrp ? 0.58 : 0.22), 0, 1.35);
     }
 
-    // Random roll on A2 star flash for lively per-shot variation
+    // Random roll on A2 star flash for lively per-shot variation (and rotary strobe)
     this.vfxA2Group.rotation.x = Math.random() * Math.PI * 2;
     this.vfxBrakeGroup.rotation.x = (Math.random() - 0.5) * 0.14;
 
-    // 4. Spawn 3D spinning 5.56mm brass casing from EjectionPortAnchor
-    this._spawnBrassCasing(evt.casingId ?? null, false);
+    // 4. Spawn 3D spinning casing from EjectionPortAnchor (skipped on pump_action shot; spawns on pump!)
+    if (evt.ejectBrass !== false && this.actionType !== "pump_action") {
+      this._spawnBrassCasing(evt.casingId ?? null, false);
+    }
   }
 
   triggerRackBolt(ejectedRound = false) {
@@ -1174,7 +1636,10 @@ export class FirearmScene3D {
 
   handleReloadStage(stage) {
     const s = String(stage || "").toLowerCase();
-    if (s === "mag_out" || s.includes("eject") || s.includes("remove")) {
+    if (s === "shell_in") {
+      this.loadingGateTimer = 0.0001;
+      this.magSlamImpulse = 0.005;
+    } else if (s === "mag_out" || s.includes("eject") || s.includes("remove")) {
       this.magDropTarget = 1.0;
       this.state.magInserted = false;
     } else if (s === "mag_in" || s === "mag_seat" || s.includes("insert")) {
@@ -1247,7 +1712,7 @@ export class FirearmScene3D {
     }
 
     if (slot) {
-      slot.pos.y = FLOOR_Y + 0.007;
+      slot.pos.y = this.floorY + 0.007;
       slot.vel.y = Math.max(0.18, speed * restitution * 0.58);
       slot.vel.x *= 0.78;
       slot.vel.z *= 0.78;
@@ -1264,14 +1729,14 @@ export class FirearmScene3D {
     s.age = 0;
     s.duration = 0.28 + intensity * 0.1;
     s.scaleMax = 2.2 + intensity * 2.4;
-    s.mesh.position.set(x, FLOOR_Y + 0.003, z);
+    s.mesh.position.set(x, this.floorY + 0.003, z);
     s.mesh.scale.set(0.5, 0.5, 0.5);
     s.mesh.visible = true;
     s.mat.opacity = clamp(0.75 * intensity, 0.25, 0.9);
   }
 
   setCameraPreset(presetId) {
-    const base = CAMERA_PRESETS[presetId];
+    const base = this.cameraPresets[presetId] || DEFAULT_CAMERA_PRESETS[presetId];
     if (!base) return;
     this.activeCameraPreset = presetId;
 
@@ -1280,7 +1745,7 @@ export class FirearmScene3D {
 
     // Track dynamic barrel/muzzle length when framing MUZZLE preset
     if (presetId === "muzzle") {
-      const deltaM = (this.state.barrelLengthIn - BASE_BARREL_IN) * INCH_TO_M;
+      const deltaM = (this.state.barrelLengthIn - this.baseBarrelIn) * INCH_TO_M;
       const suppExtra = this.state.muzzleDevice === "suppressor" ? 0.08 : 0.0;
       toPos.x += deltaM + suppExtra;
       toTarget.x += deltaM + suppExtra;
@@ -1368,11 +1833,11 @@ export class FirearmScene3D {
     this.weaponRecoilGroup.position.set(this.recoilX, hoverY + this.magSlamImpulse, 0);
     this.weaponRecoilGroup.rotation.set(0, this.recoilYaw, this.recoilPitch);
 
-    // 2. Bolt Carrier Group, Charging Handle, Buffer Weight & Buffer Spring
+    // 2. Bolt Carrier Group, Slide, TiltingBarrel, PumpForend, ActionBars, Buffer/Recoil Spring
     let chTravel = 0;
     if (this.rackActive) {
       this.rackTimer += dt;
-      const p = clamp(this.rackTimer / this.rackDuration, 0, 1);
+      const p = clamp(this.rackTimer / Math.max(0.1, this.rackDuration), 0, 1);
       if (p < 0.42) {
         chTravel = easeOutCubic(p / 0.42);
       } else if (p < 0.56) {
@@ -1381,9 +1846,13 @@ export class FirearmScene3D {
         chTravel = 1.0 - easeOutCubic((p - 0.56) / 0.44);
       }
       this.bcgTravel = chTravel;
+      this.pumpTravel = this.actionType === "pump_action" ? chTravel : 0;
       if (p >= 1.0) {
         this.rackActive = false;
-        this.twangAmp = Math.min(1.0, this.twangAmp + 0.65 * (0.4 + this.state.bufferTwang));
+        this.pumpTravel = 0;
+        if (this.profile?.hasBufferTwang !== false) {
+          this.twangAmp = Math.min(1.0, this.twangAmp + 0.65 * (0.4 + this.state.bufferTwang));
+        }
       }
     } else if (this.bcgCycling) {
       this.bcgCycleTimer += dt;
@@ -1403,6 +1872,7 @@ export class FirearmScene3D {
     } else {
       const targetBcg = this.state.boltLockedOpen ? 1.0 : 0.0;
       this.bcgTravel = lerp(this.bcgTravel, targetBcg, clamp(dt * 28, 0, 1));
+      this.pumpTravel = lerp(this.pumpTravel, 0, clamp(dt * 24, 0, 1));
     }
 
     // Damped high-frequency axial spring twang oscillation
@@ -1410,43 +1880,129 @@ export class FirearmScene3D {
     this.twangPhase += dt * 118; // fast crisp mechanical shimmer
     const twangOsc = Math.sin(this.twangPhase) * this.twangAmp * 0.045;
 
-    const bcg = this._getNode("BoltCarrierGroup");
-    const bcgRest = this.rest.get("BoltCarrierGroup");
+    const bcg = this.partNodes.bcg || this._getNode("BoltCarrierGroup");
+    const bcgRest = bcg ? this.rest.get(bcg.name) : null;
     if (bcg && bcgRest) {
-      bcg.position.x = bcgRest.position.x - this.bcgTravel * BCG_TRAVEL_M;
+      bcg.position.x = bcgRest.position.x - this.bcgTravel * this.boltTravelM;
     }
 
-    const bufWeight = this._getNode("BufferWeight");
-    const bufWeightRest = this.rest.get("BufferWeight");
+    // Pistol Slide (G19) & Browning TiltingBarrel (+5° upward Z tilt on slide retraction)
+    const slide = this.partNodes.slide || this._getNode("Slide");
+    const slideRest = slide ? this.rest.get(slide.name) : null;
+    if (slide && slideRest) {
+      slide.position.x = slideRest.position.x - this.bcgTravel * this.boltTravelM;
+    }
+    const tiltBarrel = this.partNodes.tiltingBarrel || this._getNode("TiltingBarrel");
+    const tiltRest = tiltBarrel ? this.rest.get(tiltBarrel.name) : null;
+    if (tiltBarrel && tiltRest) {
+      const tiltAmt = clamp(this.bcgTravel * 1.35, 0, 1);
+      tiltBarrel.rotation.z = tiltRest.rotation.z + tiltAmt * ((5.0 * Math.PI) / 180.0);
+    }
+
+    // Shotgun PumpForend, ActionBars & LoadingGate (M870)
+    const pumpForend = this.partNodes.pumpForend || this._getNode("PumpForend");
+    const pumpRest = pumpForend ? this.rest.get(pumpForend.name) : null;
+    if (pumpForend && pumpRest) {
+      pumpForend.position.x = pumpRest.position.x - this.pumpTravel * this.pumpTravelM;
+    }
+    const actionBars = this.partNodes.actionBars || this._getNode("ActionBars");
+    const barsRest = actionBars ? this.rest.get(actionBars.name) : null;
+    if (actionBars && barsRest) {
+      actionBars.position.x = barsRest.position.x - this.pumpTravel * this.pumpTravelM;
+    }
+    if (this.loadingGateTimer > 0) {
+      this.loadingGateTimer += dt;
+      const gp = clamp(this.loadingGateTimer / this.loadingGateDuration, 0, 1);
+      const gateSwing = gp < 0.38 ? easeOutCubic(gp / 0.38) : 1.0 - easeOutCubic((gp - 0.38) / 0.62);
+      const gate = this.partNodes.loadingGate || this._getNode("LoadingGate");
+      const gateRest = gate ? this.rest.get(gate.name) : null;
+      if (gate && gateRest) {
+        gate.rotation.z = gateRest.rotation.z + gateSwing * 0.62;
+      }
+      if (gp >= 1.0) {
+        this.loadingGateTimer = 0;
+        if (gate && gateRest) gate.rotation.z = gateRest.rotation.z;
+      }
+    }
+
+    // Short-recoil heavy barrel reciprocation (Barrett M82)
+    if (this.barrelKickTimer > 0 && this.barrelReciprocateM > 0.0005) {
+      this.barrelKickTimer += dt;
+      const kp = clamp(this.barrelKickTimer / this.barrelKickDuration, 0, 1);
+      this.barrelKick = kp < 0.25 ? easeOutCubic(kp / 0.25) : 1.0 - easeOutCubic((kp - 0.25) / 0.75);
+      if (kp >= 1.0) {
+        this.barrelKickTimer = 0;
+        this.barrelKick = 0;
+      }
+      const barrel = this.partNodes.barrel || this._getNode("Barrel_Assembly");
+      if (barrel) {
+        barrel.position.x = this._barrelScaleBasePosX - this.barrelKick * this.barrelReciprocateM;
+      }
+      const anchor = this.partNodes.muzzleAnchor || this._getNode("MuzzleAnchor");
+      if (anchor && !this._muzzleAnchorIsBarrelChild) {
+        anchor.position.x = this._muzzleAnchorBasePosX - this.barrelKick * this.barrelReciprocateM;
+      }
+      this._syncMuzzleVfxPosition();
+    }
+
+    // Continuous 6-barrel rotary cluster & electric drive motor spin (M134 Minigun)
+    const barrelCluster = this.partNodes.barrelCluster || this._getNode("BarrelCluster");
+    const clusterRest = barrelCluster ? this.rest.get(barrelCluster.name) : null;
+    if (barrelCluster && clusterRest) {
+      const targetSpinRpm =
+        this.state.barrelSpinRpm > 0
+          ? this.state.barrelSpinRpm
+          : this.state.motorNorm * (this.state.rpm / 6.0);
+      this.visualSpinRpm = lerp(this.visualSpinRpm, targetSpinRpm, clamp(dt * 18, 0, 1));
+      if (this.visualSpinRpm > 0.5) {
+        const omega = (this.visualSpinRpm / 60.0) * Math.PI * 2.0;
+        this.barrelSpinAngle = (this.barrelSpinAngle + omega * dt) % (Math.PI * 2.0);
+        barrelCluster.rotation.x = clusterRest.rotation.x + this.barrelSpinAngle;
+        const motor = this.partNodes.driveMotor || this._getNode("DriveMotor");
+        const motorRest = motor ? this.rest.get(motor.name) : null;
+        if (motor && motorRest) {
+          motor.rotation.x = motorRest.rotation.x + this.barrelSpinAngle * 4.0;
+        }
+      }
+      this.barrelHeat = Math.max(0, this.barrelHeat * Math.exp(-0.42 * dt));
+      for (let i = 0; i < this.barrelClusterMaterials.length; i++) {
+        this.barrelClusterMaterials[i].emissiveIntensity =
+          0.52 + this.barrelHeat * 1.45 + this.state.motorNorm * 0.25;
+      }
+    }
+
+    const bufWeight = this.partNodes.bufWeight || this._getNode("BufferWeight");
+    const bufWeightRest = bufWeight ? this.rest.get(bufWeight.name) : null;
     if (bufWeight && bufWeightRest) {
-      bufWeight.position.x = bufWeightRest.position.x - this.bcgTravel * BCG_TRAVEL_M;
+      bufWeight.position.x = bufWeightRest.position.x - this.bcgTravel * this.boltTravelM;
     }
 
-    const bufSpring = this._getNode("BufferSpring");
-    const bufSpringRest = this.rest.get("BufferSpring");
+    const bufSpring = this.partNodes.spring || this._getNode("BufferSpring");
+    const bufSpringRest = bufSpring ? this.rest.get(bufSpring.name) : null;
     if (bufSpring && bufSpringRest) {
       const compressScale = clamp(1.0 - 0.45 * this.bcgTravel + twangOsc, 0.48, 1.08);
       bufSpring.scale.x = bufSpringRest.scale.x * compressScale;
     }
 
-    const ch = this._getNode("ChargingHandle");
-    const chRest = this.rest.get("ChargingHandle");
-    if (ch && chRest) {
-      ch.position.x = chRest.position.x - chTravel * BCG_TRAVEL_M;
+    const ch = this.partNodes.chargingHandle || this._getNode("ChargingHandle");
+    const chRest = ch ? this.rest.get(ch.name) : null;
+    if (ch && chRest && !this._chIsBcgChild) {
+      ch.position.x = chRest.position.x - chTravel * this.boltTravelM;
     }
 
-    // Pulse internal amber glow slightly brighter when BCG moves
-    const bcgGlow = 0.88 + this.bcgTravel * 0.65 + this.twangAmp * 0.35;
+    // Pulse internal amber glow slightly brighter when BCG/pump/rotary moves
+    const activeMotion = Math.max(this.bcgTravel, this.pumpTravel, this.state.motorNorm * 0.8);
+    const bcgGlow = 0.88 + activeMotion * 0.65 + this.twangAmp * 0.35;
     for (let i = 0; i < this.bcgMaterials.length; i++) {
       this.bcgMaterials[i].emissiveIntensity = bcgGlow;
     }
-    this.internalLight.intensity = 0.8 + this.bcgTravel * 0.75;
+    this.internalLight.intensity = 0.8 + activeMotion * 0.75;
 
     // 3. Ejection Port Cover (+105° around X)
     const targetDust = this.state.dustCoverOpen ? (105 * Math.PI) / 180 : 0.0;
     this.dustCoverAngle = lerp(this.dustCoverAngle, targetDust, clamp(dt * 24, 0, 1));
-    const dust = this._getNode("EjectionPortCover");
-    const dustRest = this.rest.get("EjectionPortCover");
+    const dust = this.partNodes.dustCover || this._getNode("EjectionPortCover");
+    const dustRest = dust ? this.rest.get(dust.name) : null;
     if (dust && dustRest) {
       dust.rotation.x = dustRest.rotation.x + this.dustCoverAngle;
     }
@@ -1461,26 +2017,29 @@ export class FirearmScene3D {
       targetTrig = -0.28;
     }
     this.triggerAngle = lerp(this.triggerAngle, targetTrig, clamp(dt * 35, 0, 1));
-    const trig = this._getNode("Trigger");
-    const trigRest = this.rest.get("Trigger");
+    const trig = this.partNodes.trigger || this._getNode("Trigger");
+    const trigRest = trig ? this.rest.get(trig.name) : null;
     if (trig && trigRest) {
       trig.rotation.z = trigRest.rotation.z + this.triggerAngle;
     }
 
-    // 5. Fire Selector angular detent snap
-    const targetSel = SELECTOR_ANGLES[this.state.fireMode] ?? SELECTOR_ANGLES.semi;
+    // 5. Fire Selector angular detent snap (respecting per-weapon selectorAngles)
+    const targetSel =
+      this.selectorAngles[this.state.fireMode] ??
+      DEFAULT_SELECTOR_ANGLES[this.state.fireMode] ??
+      DEFAULT_SELECTOR_ANGLES.semi;
     this.selectorAngle = lerp(this.selectorAngle, targetSel, clamp(dt * 22, 0, 1));
-    const sel = this._getNode("FireSelector");
-    const selRest = this.rest.get("FireSelector");
+    const sel = this.partNodes.selector || this._getNode("FireSelector");
+    const selRest = sel ? this.rest.get(sel.name) : null;
     if (sel && selRest) {
       sel.rotation.z = selRest.rotation.z + this.selectorAngle;
     }
 
-    // 6. Bolt Catch paddle tilt + alert emissive when locked open
+    // 6. Bolt Catch / Slide Stop paddle tilt + alert emissive when locked open
     const targetCatch = this.state.boltLockedOpen ? 0.28 : 0.0;
     this.boltCatchAngle = lerp(this.boltCatchAngle, targetCatch, clamp(dt * 24, 0, 1));
-    const boltCatch = this._getNode("BoltCatch");
-    const boltCatchRest = this.rest.get("BoltCatch");
+    const boltCatch = this.partNodes.boltCatch || this._getNode("BoltCatch");
+    const boltCatchRest = boltCatch ? this.rest.get(boltCatch.name) : null;
     if (boltCatch && boltCatchRest) {
       boltCatch.rotation.x = boltCatchRest.rotation.x - this.boltCatchAngle;
     }
@@ -1495,13 +2054,13 @@ export class FirearmScene3D {
       }
     }
 
-    // 7. STANAG Magazine drop (-0.24 m along -Y) & seat
+    // 7. Magazine / Belt Box drop (-magDropM along -Y) + rock-and-lock rotation (+magRockAngleRad)
     this.magDrop = lerp(this.magDrop, this.magDropTarget, clamp(dt * 12, 0, 1));
-    const mag = this._getNode("Magazine_STANAG");
-    const magRest = this.rest.get("Magazine_STANAG");
+    const mag = this.partNodes.magazine || this._getNode("Magazine_STANAG");
+    const magRest = mag ? this.rest.get(mag.name) : null;
     if (mag && magRest) {
-      mag.position.y = magRest.position.y - this.magDrop * MAG_DROP_M;
-      mag.rotation.z = magRest.rotation.z + this.magDrop * 0.14;
+      mag.position.y = magRest.position.y - this.magDrop * this.magDropM;
+      mag.rotation.z = magRest.rotation.z + this.magDrop * this.magRockAngleRad;
       mag.visible = this.magDrop < 0.96;
     }
   }
@@ -1631,7 +2190,7 @@ export class FirearmScene3D {
         b.rot.y += b.angVel.y * dt;
         b.rot.z += b.angVel.z * dt;
 
-        const floorContactY = FLOOR_Y + 0.0055;
+        const floorContactY = this.floorY + 0.0055;
         if (b.pos.y <= floorContactY) {
           b.pos.y = floorContactY;
           const impactSpeed = Math.abs(b.vel.y);
@@ -1655,7 +2214,7 @@ export class FirearmScene3D {
         const fade = b.age > b.life - 0.8 ? clamp((b.life - b.age) / 0.8, 0, 1) : 1.0;
         this._dummy.position.copy(b.pos);
         this._dummy.rotation.copy(b.rot);
-        this._dummy.scale.setScalar(fade);
+        this._dummy.scale.setScalar(fade * this.casingScale);
         this._dummy.updateMatrix();
         this.brassInstanced.setMatrixAt(i, this._dummy.matrix);
       }
@@ -1833,6 +2392,14 @@ export class FirearmScene3D {
     this._disposed = true;
     cancelAnimationFrame(this._rafId);
     this._resizeObserver.disconnect();
+    if (this.modelRoot) {
+      this._disposeObjectTree(this.modelRoot);
+    }
+    if (this.brassInstanced) {
+      if (this.brassInstanced.geometry) this.brassInstanced.geometry.dispose();
+      if (this.brassInstanced.material) this.brassInstanced.material.dispose();
+      this.brassInstanced.dispose();
+    }
     this.controls.dispose();
     this.renderer.dispose();
   }

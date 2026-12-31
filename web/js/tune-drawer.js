@@ -4,10 +4,25 @@
  * URL Share Link copy, and Reset to Factory Spec.
  */
 
+import {
+  getAmmoPresets,
+  getBarrelBounds,
+  getMuzzleDevices,
+  getRpmBounds,
+} from "./patch-builder.js";
+
 const STEM_KEYS = ["blast", "mech", "crack", "shells", "tail"];
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
+}
+
+function formatBarrelIn(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '14.5"';
+  return Math.abs(n * 10 - Math.round(n * 10)) > 0.05
+    ? `${n.toFixed(2)}"`
+    : `${n.toFixed(1)}"`;
 }
 
 function applyBounds(inputEl, boundSpec, fallbackVal) {
@@ -75,6 +90,7 @@ export class TuneDrawer {
       valBoltWeight: document.getElementById("val-bolt-weight"),
       boltDamping: document.getElementById("tune-bolt-damping"),
       valBoltDamping: document.getElementById("val-bolt-damping"),
+      fieldBufferTwang: document.getElementById("field-buffer-twang"),
       bufferTwang: document.getElementById("tune-buffer-twang"),
       valBufferTwang: document.getElementById("val-buffer-twang"),
       floorGroup: document.getElementById("tune-floor-group"),
@@ -97,14 +113,38 @@ export class TuneDrawer {
     this._bindEvents();
   }
 
+  applyProfile(profile, defaultTuneState) {
+    this.muzzleDevices = getMuzzleDevices(profile);
+    this.ammoPresets = getAmmoPresets(profile);
+    this._buildMuzzleGroup();
+    this._buildAmmoGroup();
+    this._buildBarrelPresets(profile);
+    this.applyProfileBounds(profile, defaultTuneState);
+
+    if (this.el.fieldBufferTwang) {
+      this.el.fieldBufferTwang.classList.toggle("disabled-field", profile?.hasBufferTwang === false);
+    }
+  }
+
   applyProfileBounds(profile, defaultTuneState) {
     const bounds = profile?.tuneBounds || profile?.bounds || {};
     const def = defaultTuneState || {};
+    const [bMin, bMax] = getBarrelBounds(profile);
+    const [rMin, rMax] = getRpmBounds(profile);
+
     applyBounds(this.el.suppDamp, bounds.suppressorDamping, def.suppressorDamping);
     applyBounds(this.el.frpIntensity, bounds.frpIntensity, def.frpIntensity);
     applyBounds(this.el.mach, bounds.machNumber, def.machNumber);
-    applyBounds(this.el.barrel, bounds.barrelLengthIn || profile?.barrelLengthInBounds || profile?.barrelRangeIn, def.barrelLengthIn);
-    applyBounds(this.el.rpm, bounds.rpm || profile?.rpmBounds || profile?.rpmRange, def.rpm);
+    applyBounds(
+      this.el.barrel,
+      bounds.barrelLengthIn || [bMin, bMax, bMax - bMin <= 4.0 ? 0.02 : 0.1],
+      def.barrelLengthIn
+    );
+    applyBounds(
+      this.el.rpm,
+      bounds.rpm || [rMin, rMax, rMax >= 1500 ? 50 : 5],
+      def.rpm
+    );
     applyBounds(this.el.boltWeight, bounds.boltWeight, def.boltWeight);
     applyBounds(this.el.boltDamping, bounds.boltDamping, def.boltDamping);
     applyBounds(this.el.bufferTwang, bounds.bufferTwang, def.bufferTwang);
@@ -114,39 +154,69 @@ export class TuneDrawer {
     applyBounds(this.el.cinematicPunch, bounds.cinematicPunch, def.cinematicPunch);
   }
 
-  _buildDynamicGroups() {
-    if (this.el.muzzleGroup) {
-      this.el.muzzleGroup.innerHTML = "";
-      for (const dev of this.muzzleDevices) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "seg-btn";
-        btn.dataset.muzzle = dev.id;
-        btn.textContent = (dev.shortLabel || dev.label || dev.id).toUpperCase();
-        btn.addEventListener("click", () => {
-          this.onTuneChange({ muzzleDevice: dev.id });
-        });
-        this.el.muzzleGroup.appendChild(btn);
-      }
+  _buildMuzzleGroup() {
+    if (!this.el.muzzleGroup) return;
+    this.el.muzzleGroup.innerHTML = "";
+    for (const dev of this.muzzleDevices) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "seg-btn";
+      btn.dataset.muzzle = dev.id;
+      btn.textContent = (dev.shortLabel || dev.label || dev.id).toUpperCase();
+      btn.title = dev.label || dev.shortLabel || dev.id;
+      btn.addEventListener("click", () => {
+        this.onTuneChange({ muzzleDevice: dev.id });
+      });
+      this.el.muzzleGroup.appendChild(btn);
     }
+  }
 
-    if (this.el.ammoGroup) {
-      this.el.ammoGroup.innerHTML = "";
-      for (const ammo of this.ammoPresets) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "seg-btn";
-        btn.dataset.ammo = ammo.id;
-        btn.textContent = (ammo.shortLabel || ammo.label || ammo.id).toUpperCase();
-        btn.addEventListener("click", () => {
-          this.onTuneChange({
-            ammoPreset: ammo.id,
-            machNumber: ammo.mach,
-          });
+  _buildAmmoGroup() {
+    if (!this.el.ammoGroup) return;
+    this.el.ammoGroup.innerHTML = "";
+    for (const ammo of this.ammoPresets) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "seg-btn";
+      btn.dataset.ammo = ammo.id;
+      btn.textContent = (ammo.shortLabel || ammo.label || ammo.id).toUpperCase();
+      btn.title = `${ammo.label} (Mach ${Number(ammo.mach).toFixed(2)})`;
+      btn.addEventListener("click", () => {
+        this.onTuneChange({
+          ammoPreset: ammo.id,
+          machNumber: ammo.mach,
         });
-        this.el.ammoGroup.appendChild(btn);
-      }
+      });
+      this.el.ammoGroup.appendChild(btn);
     }
+  }
+
+  _buildBarrelPresets(profile) {
+    if (!this.el.barrelPresets) return;
+    const raw = profile?.barrelPresetsIn;
+    if (!Array.isArray(raw) || raw.length === 0) return;
+
+    this.el.barrelPresets.innerHTML = "";
+    for (const entry of raw) {
+      const isObj = entry && typeof entry === "object";
+      const val = Number(isObj ? (entry.value ?? entry.lengthIn ?? entry.barrelIn) : entry);
+      if (!Number.isFinite(val)) continue;
+      const label = isObj && entry.label ? String(entry.label) : formatBarrelIn(val);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn";
+      btn.dataset.barrel = String(val);
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        this.onTuneChange({ barrelLengthIn: val });
+      });
+      this.el.barrelPresets.appendChild(btn);
+    }
+  }
+
+  _buildDynamicGroups() {
+    this._buildMuzzleGroup();
+    this._buildAmmoGroup();
 
     if (this.el.floorGroup) {
       this.el.floorGroup.innerHTML = "";
@@ -338,14 +408,14 @@ export class TuneDrawer {
     if (this.el.barrel) {
       this.el.barrel.value = String(tuneState.barrelLengthIn);
       if (this.el.valBarrel) {
-        this.el.valBarrel.textContent = `${Number(tuneState.barrelLengthIn).toFixed(1)}"`;
+        this.el.valBarrel.textContent = formatBarrelIn(tuneState.barrelLengthIn);
       }
     }
 
     if (this.el.barrelPresets) {
       this.el.barrelPresets.querySelectorAll("[data-barrel]").forEach((btn) => {
         const b = Number(btn.dataset.barrel);
-        btn.classList.toggle("active", Math.abs(b - Number(tuneState.barrelLengthIn)) < 0.15);
+        btn.classList.toggle("active", Math.abs(b - Number(tuneState.barrelLengthIn)) < 0.12);
       });
     }
 

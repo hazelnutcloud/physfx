@@ -54,7 +54,7 @@
 
     <!-- Full-Bleed 3D Cockpit Stage + Non-Blocking HUD Overlays -->
     <main id="cockpit-stage" class="cockpit-stage">
-      <canvas id="scene-canvas" class="scene-canvas" aria-label="3D Interactive M4A1 Tactical CAD Hologram"></canvas>
+      <canvas id="scene-canvas" class="scene-canvas" aria-label="3D Interactive Firearm Tactical CAD Hologram"></canvas>
 
       <!-- Subtle Military Optic Corner Brackets & Reticle Framing -->
       <div class="optic-frame" aria-hidden="true">
@@ -152,8 +152,8 @@
       <div id="audio-boot-overlay" class="audio-boot-overlay">
         <div class="boot-card">
           <div class="boot-kicker">RUST / WASM PROCEDURAL BALLISTICS ENGINE</div>
-          <h1 class="boot-title">M4A1 5.56×45mm NATO</h1>
-          <p class="boot-desc">
+          <h1 id="boot-title" class="boot-title">M4A1 5.56×45mm NATO</h1>
+          <p id="boot-desc" class="boot-desc">
             Zero-sample real-time physics synthesis — Friedlander uncorking shock, barrel tube resonance,
             Mach-cone N-wave, suppressor O₂ First-Round Pop, and 3D-synced bouncing brass.
           </p>
@@ -183,6 +183,13 @@
         <div class="ammo-counter-row">
           <span id="hud-ammo-mag" class="ammo-mag">30</span>
           <span id="hud-ammo-chamber" class="ammo-chamber chamber-loaded">+1</span>
+        </div>
+        <div id="hud-rotary-panel" class="rotary-panel hidden" aria-label="Rotary Motor Spinup Telemetry">
+          <div class="rotary-meta">
+            <span>SPINUP <strong id="hud-rotary-pct">0%</strong></span>
+            <span id="hud-rotary-rpm">0 B-RPM</span>
+          </div>
+          <div class="rotary-track"><div id="hud-rotary-fill" class="rotary-fill" style="width: 0%"></div></div>
         </div>
         <div id="hud-ammo-status" class="ammo-status">STANAG 30RD · CHAMBERED</div>
       </section>
@@ -344,7 +351,7 @@
             <input id="tune-bolt-damping" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
           </div>
 
-          <div class="tune-field">
+          <div class="tune-field" id="field-buffer-twang">
             <div class="tune-label-row">
               <label class="tune-label" for="tune-buffer-twang">Buffer Spring Twang</label>
               <span id="val-buffer-twang" class="tune-val">65%</span>

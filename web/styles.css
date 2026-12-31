@@ -237,11 +237,23 @@ input {
   transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
+.weapon-pill:not(.locked):hover {
+  border-color: var(--border-hi);
+  color: var(--text-0);
+  background: rgba(56, 242, 156, 0.08);
+}
+
 .weapon-pill.active {
   border-color: var(--phosphor);
   background: var(--phosphor-dim);
   color: var(--phosphor);
   box-shadow: inset 0 0 12px rgba(56, 242, 156, 0.14);
+}
+
+.weapon-pill:not(.active) .weapon-dot {
+  background: var(--text-2);
+  box-shadow: none;
+  opacity: 0.7;
 }
 
 .weapon-pill.locked {
@@ -836,10 +848,18 @@ input {
 }
 
 .firemode-tag.mode-auto,
-.firemode-tag.mode-burst {
+.firemode-tag.mode-burst,
+.firemode-tag.mode-high {
   border-color: rgba(245, 158, 11, 0.55);
   background: var(--amber-dim);
   color: var(--amber-hi);
+}
+
+.firemode-tag.mode-pump,
+.firemode-tag.mode-low {
+  border-color: var(--border-hi);
+  background: var(--phosphor-dim);
+  color: var(--phosphor);
 }
 
 .rpm-readout {
@@ -909,6 +929,55 @@ input {
 .ammo-status.status-reloading {
   color: var(--amber-hi);
   font-weight: 800;
+}
+
+.ammo-status.status-pump {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background: var(--amber-dim);
+  color: var(--amber-hi);
+  font-weight: 800;
+  animation: pulse-alert 0.9s ease-in-out infinite;
+}
+
+.rotary-panel {
+  margin: 4px 0 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(56, 242, 156, 0.14);
+  text-align: left;
+}
+
+.rotary-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--text-1);
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rotary-meta strong {
+  color: var(--amber-hi);
+}
+
+.rotary-track {
+  height: 5px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rotary-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--phosphor) 0%, var(--amber) 72%, #ff6b2c 100%);
+  transition: width 0.06s linear;
 }
 
 @keyframes pulse-alert {
@@ -1143,7 +1212,8 @@ input {
 }
 
 .sel-btn[data-mode="burst"].active,
-.sel-btn[data-mode="auto"].active {
+.sel-btn[data-mode="auto"].active,
+.sel-btn[data-mode="high"].active {
   border-color: var(--amber);
   background: var(--amber-dim);
   color: var(--amber-hi);
@@ -1279,10 +1349,15 @@ input {
   background: var(--bg-3);
 }
 
-.foley-btn.highlight-bolt {
+.foley-btn.highlight-bolt,
+.foley-btn.highlight-pump {
   border-color: var(--amber);
   color: var(--amber-hi);
   background: var(--amber-dim);
+}
+
+.foley-btn.highlight-pump {
+  animation: pulse-alert 0.9s ease-in-out infinite;
 }
 
 /* Acoustics Zone */

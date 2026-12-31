@@ -30,21 +30,31 @@ elif command -v physfx >/dev/null 2>&1; then
 fi
 
 if [[ -n "$PHYSFX_BIN" ]]; then
-  echo "==> Validating firearm patch templates with $PHYSFX_BIN..."
+  echo "==> Validating all firearm patch templates with $PHYSFX_BIN..."
   shopt -s nullglob
   templates=("$FIREARMS_DIR"/*/patch-template.json)
   shopt -u nullglob
   if [[ ${#templates[@]} -eq 0 ]]; then
     echo "warning: no firearm patch-template.json files found under $FIREARMS_DIR" >&2
   else
+    validated=0
     for tpl in "${templates[@]}"; do
       echo "    validating ${tpl#"$ROOT_DIR/"}"
       "$PHYSFX_BIN" validate "$tpl"
+      validated=$((validated + 1))
     done
-    echo "==> Validated ${#templates[@]} firearm patch template(s)."
+    echo "==> Validated $validated firearm patch template(s)."
   fi
 else
   echo "==> Note: 'physfx' CLI binary not found (build with 'cargo build -p physfx-cli --release' to enable template validation)."
+fi
+
+if command -v node >/dev/null 2>&1; then
+  echo "==> Syntax-checking web/js/*.js with node --check..."
+  for jsfile in "$WEB_DIR"/js/*.js; do
+    node --check "$jsfile"
+  done
+  echo "==> All web/js/*.js passed node --check."
 fi
 
 echo "==> Done! Launch locally with:"

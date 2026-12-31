@@ -14,12 +14,19 @@ import {
   DEFAULT_TUNE_STATE,
   buildFirearmPatch,
   computeBallisticTelemetry,
+  getAmmoPresetById,
+  getAmmoPresets,
+  getBarrelBounds,
+  getFireModeLabel,
+  getFireModes,
+  getMuzzleDeviceById,
+  getMuzzleDevices,
+  getRpmBounds,
 } from "./patch-builder.js";
 import { FirearmScene3D } from "./scene-3d.js";
 import { HudTelemetry } from "./hud-telemetry.js";
 import { TuneDrawer } from "./tune-drawer.js";
 
-const FIRE_MODES = ["safe", "semi", "burst", "auto"];
 const STEM_KEYS = ["blast", "mech", "crack", "shells", "tail"];
 
 const FALLBACK_MANIFEST = {
@@ -74,7 +81,19 @@ function encodeTuneHash(tuneState) {
   return `#${params.toString()}`;
 }
 
-function decodeTuneHash(hashStr, baseState) {
+function parseWeaponIdFromHash(hashStr) {
+  if (!hashStr || hashStr.length < 2) return null;
+  const raw = hashStr.startsWith("#") ? hashStr.slice(1) : hashStr;
+  try {
+    const params = new URLSearchParams(raw);
+    const w = params.get("w");
+    return w ? w.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeTuneHash(hashStr, baseState, profile = null) {
   if (!hashStr || hashStr.length < 2) return baseState;
   const raw = hashStr.startsWith("#") ? hashStr.slice(1) : hashStr;
   let params;
@@ -85,11 +104,14 @@ function decodeTuneHash(hashStr, baseState) {
   }
 
   const next = cloneTuneState(baseState);
+  const validFireModes = getFireModes(profile);
   const validEnvs = new Set(ENVIRONMENTS.map((e) => e.id));
   const validPersps = new Set(PERSPECTIVES.map((p) => p.id));
-  const validMuzzles = new Set(MUZZLE_DEVICES.map((m) => m.id));
-  const validAmmos = new Set(AMMO_PRESETS.map((a) => a.id));
+  const validMuzzles = new Set(getMuzzleDevices(profile).map((m) => m.id));
+  const validAmmos = new Set(getAmmoPresets(profile).map((a) => a.id));
   const validFloors = new Set(FLOOR_SURFACES.map((f) => f.id));
+  const [barrelMin, barrelMax] = getBarrelBounds(profile);
+  const [rpmMin, rpmMax] = getRpmBounds(profile);
 
   const readNum = (key, lo, hi) => {
     if (!params.has(key)) return null;
@@ -97,7 +119,7 @@ function decodeTuneHash(hashStr, baseState) {
     return Number.isFinite(v) ? clamp(v, lo, hi) : null;
   };
 
-  if (params.has("fm") && FIRE_MODES.includes(params.get("fm"))) next.fireMode = params.get("fm");
+  if (params.has("fm") && validFireModes.includes(params.get("fm"))) next.fireMode = params.get("fm");
   if (params.has("env") && validEnvs.has(params.get("env"))) next.environment = params.get("env");
   if (params.has("p") && validPersps.has(params.get("p"))) next.perspective = params.get("p");
   if (params.has("mz") && validMuzzles.has(params.get("mz"))) next.muzzleDevice = params.get("mz");
@@ -108,11 +130,11 @@ function decodeTuneHash(hashStr, baseState) {
   if (sd != null) next.suppressorDamping = sd;
   const frp = readNum("frp", 0, 1);
   if (frp != null) next.frpIntensity = frp;
-  const m = readNum("m", 0.3, 3.5);
+  const m = readNum("m", 0.3, 5.0);
   if (m != null) next.machNumber = m;
-  const bl = readNum("bl", 10.3, 20.0);
+  const bl = readNum("bl", barrelMin, barrelMax);
   if (bl != null) next.barrelLengthIn = bl;
-  const rpm = readNum("rpm", 600, 1050);
+  const rpm = readNum("rpm", rpmMin, rpmMax);
   if (rpm != null) next.rpm = rpm;
   const bw = readNum("bw", 0, 1);
   if (bw != null) next.boltWeight = bw;
@@ -150,6 +172,9 @@ function decodeTuneHash(hashStr, baseState) {
 class BallisticsApp {
   constructor() {
     this.manifest = null;
+    this.activeWeaponId = "m4a1";
+    this.weaponBundleCache = new Map();
+    this.switchSeq = 0;
     this.profile = null;
     this.patchTemplate = null;
     this.tuneState = null;
@@ -160,11 +185,18 @@ class BallisticsApp {
 
     // Weapon mechanical snapshot (mirrored from AudioWorklet)
     this.weaponState = {
+      weaponId: "m4a1",
+      actionType: "closed_bolt_auto",
       fireMode: "semi",
       magRounds: 30,
       magCapacity: 30,
+      chamberCapacity: 1,
       chambered: true,
       boltLockedOpen: false,
+      needsPump: false,
+      spentInChamber: false,
+      motorNorm: 0.0,
+      barrelSpinRpm: 0.0,
       isReloading: false,
       reloadStage: null,
       magInserted: true,
@@ -198,6 +230,8 @@ class BallisticsApp {
       btnMute: document.getElementById("btn-mute"),
 
       bootOverlay: document.getElementById("audio-boot-overlay"),
+      bootTitle: document.getElementById("boot-title"),
+      bootDesc: document.getElementById("boot-desc"),
       btnBootAudio: document.getElementById("btn-boot-audio"),
       bootStatusSub: document.getElementById("boot-status-sub"),
 
@@ -230,46 +264,239 @@ class BallisticsApp {
     });
   }
 
+  _getManifestList(manifest = this.manifest) {
+    if (!manifest) return [];
+    return Array.isArray(manifest) ? manifest : manifest.firearms || manifest.weapons || [];
+  }
+
+  _findFirearmEntry(weaponId, manifest = this.manifest) {
+    const list = this._getManifestList(manifest);
+    return list.find((f) => f.id === weaponId) || null;
+  }
+
+  _isEntryReady(entry) {
+    return Boolean(entry && (entry.status === "ready" || entry.id === "m4a1"));
+  }
+
+  async _loadWeaponBundle(entry) {
+    const id = entry?.id || "m4a1";
+    if (this.weaponBundleCache.has(id)) {
+      return this.weaponBundleCache.get(id);
+    }
+    const profileUrl = entry?.profilePath || `./firearms/${id}/profile.json`;
+    const patchUrl = entry?.patchTemplatePath || `./firearms/${id}/patch-template.json`;
+    const modelUrl = entry?.modelPath || entry?.model || `./firearms/${id}/model.glb`;
+
+    const [profile, patchTemplate] = await Promise.all([
+      this._fetchJson(profileUrl, { id, name: entry?.name || id.toUpperCase(), magCapacity: 30 }),
+      this._fetchJson(patchUrl, null),
+    ]);
+    const bundle = { id, entry, profile, patchTemplate, modelUrl };
+    if (patchTemplate) {
+      this.weaponBundleCache.set(id, bundle);
+    }
+    return bundle;
+  }
+
+  _resetLocalWeaponState(profile, fireMode) {
+    const magCap = Number(profile?.magCapacity ?? 30);
+    const chamberCap = Number(profile?.chamberCapacity ?? 1);
+    this.weaponState = {
+      weaponId: profile?.id || this.activeWeaponId || "m4a1",
+      actionType: profile?.actionType || "closed_bolt_auto",
+      fireMode: fireMode || profile?.defaultFireMode || "semi",
+      magRounds: magCap,
+      magCapacity: magCap,
+      chamberCapacity: chamberCap,
+      chambered: chamberCap > 0,
+      boltLockedOpen: false,
+      needsPump: false,
+      spentInChamber: false,
+      motorNorm: 0.0,
+      barrelSpinRpm: 0.0,
+      isReloading: false,
+      reloadStage: null,
+      magInserted: true,
+      dustCoverOpen: false,
+      o2Fraction: 1.0,
+    };
+  }
+
   async init() {
     this._renderDeckPills();
     this._bindControls();
     this._bindKeyboard();
 
-    // Load firearm manifest, M4A1 profile & patch template in parallel
-    const [manifest, profile, patchTemplate] = await Promise.all([
-      this._fetchJson("./firearms/manifest.json", FALLBACK_MANIFEST),
-      this._fetchJson("./firearms/m4a1/profile.json", { id: "m4a1", name: "M4A1 Carbine", magCapacity: 30 }),
-      this._fetchJson("./firearms/m4a1/patch-template.json", null),
-    ]);
-
+    const manifest = await this._fetchJson("./firearms/manifest.json", FALLBACK_MANIFEST);
     this.manifest = manifest;
-    this.profile = profile;
-    this.patchTemplate = patchTemplate;
 
-    this._renderWeaponSelector(manifest);
+    // Respect `#w=<id>` from URL hash if that firearm is ready in manifest.json
+    const hashWeaponId = parseWeaponIdFromHash(window.location.hash);
+    const defaultId = manifest?.defaultFirearm || "m4a1";
+    const hashEntry = hashWeaponId ? this._findFirearmEntry(hashWeaponId, manifest) : null;
+    const initialEntry =
+      (hashEntry && this._isEntryReady(hashEntry) ? hashEntry : null) ||
+      this._findFirearmEntry(defaultId, manifest) ||
+      this._findFirearmEntry("m4a1", manifest) || {
+        id: "m4a1",
+        name: "M4A1 Carbine",
+        status: "ready",
+        profilePath: "./firearms/m4a1/profile.json",
+        patchTemplatePath: "./firearms/m4a1/patch-template.json",
+        modelPath: "./firearms/m4a1/model.glb",
+      };
+
+    this.activeWeaponId = initialEntry.id;
+    const bundle = await this._loadWeaponBundle(initialEntry);
+    this.profile = bundle.profile;
+    this.patchTemplate = bundle.patchTemplate;
 
     // Initialize default tune state + restore any URL hash share config
     const factoryDefaults = DEFAULT_TUNE_STATE(this.profile);
-    this.drawer.applyProfileBounds(this.profile, factoryDefaults);
-    this.tuneState = decodeTuneHash(window.location.hash, factoryDefaults);
+    this.tuneState = decodeTuneHash(window.location.hash, factoryDefaults, this.profile);
+    this.tuneState.weaponId = this.activeWeaponId;
     if (this.tuneState.muzzleDevice !== "suppressor") {
       this.lastUnsuppressedMuzzle = this.tuneState.muzzleDevice;
     }
 
-    this.weaponState.fireMode = this.tuneState.fireMode;
-    this.weaponState.magCapacity = Number(this.profile?.magCapacity || 30);
-    this.weaponState.magRounds = this.weaponState.magCapacity;
+    this._resetLocalWeaponState(this.profile, this.tuneState.fireMode);
+
+    this._renderWeaponSelector(manifest);
+    this._renderFireSelector();
+    this._updateActionLabels();
+    this._updateBootCard();
+    this.drawer.applyProfile(this.profile, factoryDefaults);
 
     // Sync UI & 3D immediately while model.glb loads asynchronously
     this._syncAllUi();
+    this.scene.applyProfile(this.profile);
     this.scene.applyConfig(this.tuneState);
     this.scene.applyWeaponState(this.weaponState);
 
     // Load articulated Blender GLB
-    const firearms = Array.isArray(manifest) ? manifest : manifest.firearms || manifest.weapons || [];
-    const activeEntry = firearms.find((f) => f.id === (this.tuneState.weaponId || "m4a1"));
-    const modelUrl = activeEntry?.modelPath || activeEntry?.model || "./firearms/m4a1/model.glb";
-    this.scene.loadModel(modelUrl);
+    this.scene.loadModel(bundle.modelUrl, this.profile);
+  }
+
+  async selectWeapon(weaponId) {
+    if (!weaponId || weaponId === this.activeWeaponId) return;
+    const entry = this._findFirearmEntry(weaponId);
+    if (!entry || !this._isEntryReady(entry)) {
+      this.hud.showToast(`${String(weaponId).toUpperCase()} — MODULAR SLOT COMING SOON`, "amber", 1700);
+      return;
+    }
+
+    const seq = ++this.switchSeq;
+    this._releaseAllTriggers();
+
+    const bundle = await this._loadWeaponBundle(entry);
+    if (seq !== this.switchSeq) return;
+    if (!bundle.patchTemplate) {
+      this.hud.showError(`Failed to load patch template for ${entry.name || weaponId}`);
+      return;
+    }
+
+    this.activeWeaponId = weaponId;
+    this.profile = bundle.profile;
+    this.patchTemplate = bundle.patchTemplate;
+
+    // Reset weapon-specific defaults while preserving Environment, Perspective, Floor Surface,
+    // Master Gain, and Multi-Stem audition selection.
+    const nextDefaults = DEFAULT_TUNE_STATE(this.profile);
+    const prev = this.tuneState || nextDefaults;
+    this.tuneState = {
+      ...nextDefaults,
+      weaponId,
+      environment: prev.environment || nextDefaults.environment,
+      perspective: prev.perspective || nextDefaults.perspective,
+      distanceM: prev.distanceM ?? nextDefaults.distanceM,
+      floorSurface: prev.floorSurface || nextDefaults.floorSurface,
+      rt60Scale: prev.rt60Scale ?? nextDefaults.rt60Scale,
+      stems: { ...(prev.stems || nextDefaults.stems) },
+    };
+
+    this.lastUnsuppressedMuzzle =
+      this.tuneState.muzzleDevice !== "suppressor" ? this.tuneState.muzzleDevice : "a2";
+
+    this._resetLocalWeaponState(this.profile, this.tuneState.fireMode);
+
+    this._renderWeaponSelector(this.manifest);
+    this._renderFireSelector();
+    this._updateActionLabels();
+    this._updateBootCard();
+    this.drawer.applyProfile(this.profile, nextDefaults);
+    this._syncAllUi();
+
+    // Swap 3D model cleanly (disposing previous weapon geometries/materials/edges)
+    this.scene.applyProfile(this.profile);
+    this.scene.applyConfig(this.tuneState);
+    this.scene.applyWeaponState(this.weaponState);
+    this.scene.loadModel(bundle.modelUrl, this.profile);
+
+    // Compile & crossfade new WASM graph if audio engine is running
+    if (this.wasmReady && this.patchTemplate) {
+      this._compileAndLoadGraph(true);
+    }
+
+    const nameLabel = (this.profile?.name || entry.name || weaponId).toUpperCase();
+    const calLabel = this.profile?.caliberLabel || entry.caliber || "";
+    this.hud.showToast(
+      calLabel ? `ARMED ${nameLabel} · ${calLabel.toUpperCase()}` : `ARMED ${nameLabel}`,
+      "green",
+      1500
+    );
+  }
+
+  _updateBootCard() {
+    if (!this.profile) return;
+    if (this.el.bootTitle) {
+      const name = this.profile.shortLabel || this.profile.name || "M4A1";
+      const cal = this.profile.caliberLabel || "";
+      this.el.bootTitle.textContent = cal ? `${name.toUpperCase()} · ${cal}` : name.toUpperCase();
+    }
+    if (this.el.bootDesc && this.profile.actionLabel) {
+      this.el.bootDesc.textContent = `${this.profile.actionLabel} — Zero-sample real-time physics synthesis: Friedlander uncorking shock, barrel tube resonance, Mach-cone N-wave, suppressor O₂ FRP, and 3D-synced casings.`;
+    }
+  }
+
+  _renderFireSelector() {
+    if (!this.el.fireSelector) return;
+    const modes = getFireModes(this.profile);
+    this.el.fireSelector.innerHTML = "";
+    this.el.fireSelector.style.gridTemplateColumns = `repeat(${modes.length}, minmax(54px, 1fr))`;
+
+    for (const mode of modes) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sel-btn";
+      btn.dataset.mode = mode;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", String(mode === this.tuneState?.fireMode));
+      btn.textContent = getFireModeLabel(mode, this.profile).toUpperCase();
+      btn.addEventListener("click", () => {
+        this.setFireMode(mode);
+      });
+      this.el.fireSelector.appendChild(btn);
+    }
+  }
+
+  _updateActionLabels() {
+    const labels = this.profile?.actionLabels || {};
+    const rawRack = String(labels.rack || "RACK").replace(/\s*\[C\]\s*$/i, "").trim();
+    const boltRel = String(labels.boltRel || "BOLT REL").trim();
+    const magEject = String(labels.magEject || "MAG EJECT").trim();
+
+    if (this.el.btnRack) {
+      this.el.btnRack.innerHTML = `${rawRack.toUpperCase()} <kbd class="kbd-mini">C</kbd>`;
+      this.el.btnRack.title = `${rawRack} [C]`;
+    }
+    if (this.el.btnBoltRel) {
+      this.el.btnBoltRel.textContent = boltRel.toUpperCase();
+      this.el.btnBoltRel.title = boltRel;
+    }
+    if (this.el.btnMagEject) {
+      this.el.btnMagEject.textContent = magEject.toUpperCase();
+      this.el.btnMagEject.title = magEject;
+    }
   }
 
   async _fetchJson(url, fallback) {
@@ -285,21 +512,27 @@ class BallisticsApp {
 
   _renderWeaponSelector(manifest) {
     if (!this.el.weaponSelector) return;
-    const list = Array.isArray(manifest) ? manifest : manifest?.firearms || manifest?.weapons || [];
+    const list = this._getManifestList(manifest);
     if (list.length === 0) return;
 
     this.el.weaponSelector.innerHTML = "";
     for (const item of list) {
-      const isReady = item.status === "ready" || item.id === "m4a1";
+      const isReady = this._isEntryReady(item);
+      const isActive = item.id === this.activeWeaponId;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `weapon-pill ${isReady ? "active" : "locked"}`;
+      btn.className = `weapon-pill ${isReady ? (isActive ? "active" : "") : "locked"}`.trim();
       btn.dataset.weapon = item.id;
       const label = item.shortLabel || item.shortName || item.label || item.name || item.id.toUpperCase();
 
       if (isReady) {
         btn.innerHTML = `<span class="weapon-dot"></span>${label}`;
-        btn.title = `${item.name || label} — Active`;
+        btn.title = isActive
+          ? `${item.name || label} — Active`
+          : `Switch to ${item.name || label}${item.caliber ? ` (${item.caliber})` : ""}`;
+        btn.addEventListener("click", () => {
+          this.selectWeapon(item.id);
+        });
       } else {
         btn.innerHTML = `<span class="weapon-lock" aria-hidden="true">🔒</span>${label}`;
         btn.title = `${item.name || label} — Coming soon (modular firearm registry)`;
@@ -665,7 +898,8 @@ class BallisticsApp {
         if (!this.weaponState.isReloading && !this.weaponState.reloading) {
           this.weaponState.reloadStage = null;
         }
-        if (msg.fireMode && FIRE_MODES.includes(msg.fireMode)) {
+        const validModes = getFireModes(this.profile);
+        if (msg.fireMode && validModes.includes(msg.fireMode)) {
           this.tuneState.fireMode = msg.fireMode;
         }
         this.scene.applyWeaponState(this.weaponState);
@@ -679,6 +913,9 @@ class BallisticsApp {
       }
       case "telemetry": {
         this.hud.pushAudioTelemetry(msg);
+        if (typeof this.scene.applyTelemetry === "function") {
+          this.scene.applyTelemetry(msg);
+        }
         break;
       }
       case "error": {
@@ -699,10 +936,11 @@ class BallisticsApp {
 
   _handleFxEvent(evt) {
     this.scene.handleFxEvent(evt);
+    const actionType = this.profile?.actionType || "closed_bolt_auto";
 
     switch (evt.kind) {
       case "shot": {
-        const bal = computeBallisticTelemetry(this.tuneState);
+        const bal = computeBallisticTelemetry(this.tuneState, this.profile);
         this.hud.pulseShotSpl(bal?.estimatedPeakSplDb);
         if (evt.o2Fraction != null) {
           this.hud.setO2Fraction(evt.o2Fraction);
@@ -716,13 +954,27 @@ class BallisticsApp {
         this.hud.showToast("WEAPON ON SAFE — PRESS [B] TO SELECT FIRE MODE", "amber", 1500);
         break;
       }
+      case "pumpRequired": {
+        this.hud.showToast("PUMP REQUIRED — PRESS [C] TO CYCLE ACTION", "amber", 1500);
+        break;
+      }
       case "dryFire": {
-        this.hud.showToast("DRY FIRE — CHAMBER EMPTY · PRESS [R] TO RELOAD", "red", 1600);
+        const msg =
+          actionType === "rotary_electric"
+            ? "BELT EMPTY — PRESS [R] TO SWAP 500RD BOX"
+            : "DRY FIRE — CHAMBER EMPTY · PRESS [R] TO RELOAD";
+        this.hud.showToast(msg, "red", 1600);
+        break;
+      }
+      case "motorSpin": {
+        if (evt.state === "belt_empty") {
+          this.hud.showToast("500RD BELT DEPLETED — COASTING DOWN · PRESS [R]", "amber", 1700);
+        }
         break;
       }
       case "safetyClick": {
         const modeVal = evt.mode ?? evt.fireMode ?? this.tuneState.fireMode;
-        const modeLabel = String(modeVal || "").toUpperCase();
+        const modeLabel = getFireModeLabel(modeVal, this.profile).toUpperCase();
         if (modeLabel) {
           this.hud.showToast(`SELECTOR → ${modeLabel}`, "green", 900);
         }
@@ -734,24 +986,52 @@ class BallisticsApp {
         break;
       }
       case "magEject": {
-        this.hud.showToast(
-          evt.action === "inserted" ? "MAGAZINE INSERTED" : "MAGAZINE EJECTED",
-          evt.action === "inserted" ? "green" : "amber",
-          1200
-        );
+        if (evt.action === "tube_full") {
+          this.hud.showToast("TUBE MAGAZINE FULL", "amber", 1100);
+        } else {
+          const isRotary = actionType === "rotary_electric";
+          this.hud.showToast(
+            evt.action === "inserted"
+              ? isRotary
+                ? "500RD BELT BOX ATTACHED"
+                : "MAGAZINE INSERTED"
+              : isRotary
+                ? "500RD BELT BOX DETACHED"
+                : "MAGAZINE EJECTED",
+            evt.action === "inserted" ? "green" : "amber",
+            1200
+          );
+        }
         break;
       }
       case "boltRelease": {
-        this.hud.showToast(
-          evt.wasLockedOpen === false ? "BOLT CATCH PADDLE SLAP" : "BOLT RELEASED — CHAMBERED",
-          "green",
-          1100
-        );
+        let label;
+        if (actionType === "pistol_striker") {
+          label = evt.wasLockedOpen === false ? "SLIDE STOP CLICK" : "SLIDE RELEASED — CHAMBERED";
+        } else if (actionType === "pump_action") {
+          label = "ACTION BAR LOCK RELEASED";
+        } else if (actionType === "rotary_electric") {
+          label = "DELINKER CLUTCH ENGAGED";
+        } else {
+          label =
+            evt.wasLockedOpen === false
+              ? "BOLT CATCH PADDLE SLAP"
+              : "BOLT RELEASED — CHAMBERED";
+        }
+        this.hud.showToast(label, "green", 1100);
         break;
       }
       case "rackBolt": {
-        if (!evt.stage || evt.stage === "pull") {
-          this.hud.showToast("CHARGING HANDLE RACKED", "green", 1100);
+        if (evt.stage === "spin_test") {
+          this.hud.showToast("M134 DRY ROTARY SPIN TEST", "amber", 1200);
+        } else if (!evt.stage || evt.stage === "pull") {
+          const label =
+            actionType === "pump_action"
+              ? "PUMP CYCLED — CHK-CHK!"
+              : actionType === "pistol_striker"
+                ? "SLIDE RACKED"
+                : "CHARGING HANDLE RACKED";
+          this.hud.showToast(label, "green", 1100);
         }
         break;
       }
@@ -840,18 +1120,37 @@ class BallisticsApp {
   }
 
   setFireMode(mode) {
-    if (!FIRE_MODES.includes(mode) || !this.tuneState) return;
+    const validModes = getFireModes(this.profile);
+    if (!validModes.includes(mode) || !this.tuneState) return;
     this.tuneState.fireMode = mode;
     this.weaponState.fireMode = mode;
+
+    // On rotary electric weapons (M134), selecting low/high syncs RPM to rotary preset cleanly.
+    if (this.profile?.actionType === "rotary_electric" && (mode === "low" || mode === "high")) {
+      const targetRpm =
+        mode === "high"
+          ? Number(this.profile?.rotary?.highRpm ?? 4000)
+          : Number(this.profile?.rotary?.lowRpm ?? 2000);
+      if (Number.isFinite(targetRpm)) {
+        this.tuneState.rpm = targetRpm;
+        this._postWorklet({
+          type: "updateTune",
+          tuneState: cloneTuneState(this.tuneState),
+        });
+      }
+    }
+
     this.scene.applyWeaponState({ fireMode: mode });
     this.hud.updateWeaponState(this.weaponState, this.tuneState);
+    this.drawer.sync(this.tuneState);
     this._syncDeckButtons();
     this._postWorklet({ type: "setFireMode", fireMode: mode, mode });
   }
 
   cycleFireMode() {
-    const idx = FIRE_MODES.indexOf(this.tuneState?.fireMode || "semi");
-    const next = FIRE_MODES[(idx + 1) % FIRE_MODES.length];
+    const modes = getFireModes(this.profile);
+    const idx = modes.indexOf(this.tuneState?.fireMode);
+    const next = modes[(idx + 1) % modes.length];
     this.setFireMode(next);
   }
 
@@ -874,16 +1173,19 @@ class BallisticsApp {
   toggleSuppressor() {
     if (!this.tuneState) return;
     if (this.tuneState.muzzleDevice === "suppressor") {
-      this.applyTuneUpdate({ muzzleDevice: this.lastUnsuppressedMuzzle || "a2" });
-      this.hud.showToast(
-        `MUZZLE → ${(this.lastUnsuppressedMuzzle || "a2").toUpperCase()}`,
-        "green",
-        1100
-      );
+      const nextDev = this.lastUnsuppressedMuzzle || "a2";
+      const devMeta = getMuzzleDeviceById(nextDev, this.profile);
+      this.applyTuneUpdate({ muzzleDevice: nextDev });
+      this.hud.showToast(`MUZZLE → ${(devMeta?.label || nextDev).toUpperCase()}`, "green", 1100);
     } else {
       this.lastUnsuppressedMuzzle = this.tuneState.muzzleDevice;
+      const supMeta = getMuzzleDeviceById("suppressor", this.profile);
       this.applyTuneUpdate({ muzzleDevice: "suppressor" });
-      this.hud.showToast("SUPPRESSOR ATTACHED · O₂ COLD-BORE READY", "amber", 1300);
+      this.hud.showToast(
+        `${(supMeta?.label || "SUPPRESSOR").toUpperCase()} ATTACHED · O₂ COLD-BORE READY`,
+        "amber",
+        1300
+      );
     }
   }
 
@@ -986,7 +1288,8 @@ class BallisticsApp {
     this.applyTuneUpdate(defaults);
     this.setFireMode(defaults.fireMode);
     this.applyStemsUpdate(defaults.stems);
-    this.hud.showToast("RESET TO M4A1 FACTORY SPEC", "green", 1400);
+    const label = (this.profile?.shortLabel || this.profile?.id || "FACTORY").toUpperCase();
+    this.hud.showToast(`RESET TO ${label} FACTORY SPEC`, "green", 1400);
   }
 
   _syncCameraPills(activeId) {
@@ -1014,13 +1317,17 @@ class BallisticsApp {
 
     if (this.el.btnReload) {
       const roundsInMag = Number(this.weaponState.magRounds ?? this.weaponState.magAmmo ?? 0);
+      const chamberCap = Number(this.weaponState.chamberCapacity ?? this.profile?.chamberCapacity ?? 1);
       const isReloading = Boolean(this.weaponState.isReloading ?? this.weaponState.reloading);
+      const isEmpty = chamberCap === 0 ? roundsInMag === 0 : roundsInMag === 0 && !this.weaponState.chambered;
       const needsReload =
-        Boolean(this.weaponState.boltLockedOpen) ||
-        (roundsInMag === 0 && !this.weaponState.chambered) ||
-        !this.weaponState.magInserted;
+        Boolean(this.weaponState.boltLockedOpen) || isEmpty || !this.weaponState.magInserted;
       this.el.btnReload.classList.toggle("needs-reload", needsReload && !isReloading);
       this.el.btnReload.classList.toggle("reloading", isReloading);
+    }
+
+    if (this.el.btnRack) {
+      this.el.btnRack.classList.toggle("highlight-pump", Boolean(this.weaponState.needsPump));
     }
 
     if (this.el.btnBoltRel) {
@@ -1048,11 +1355,11 @@ class BallisticsApp {
 
   _syncAllUi() {
     if (!this.tuneState) return;
-    const balTelemetry = computeBallisticTelemetry(this.tuneState);
+    const balTelemetry = computeBallisticTelemetry(this.tuneState, this.profile);
     const envMeta = ENVIRONMENTS.find((e) => e.id === this.tuneState.environment);
     const perspMeta = PERSPECTIVES.find((p) => p.id === this.tuneState.perspective);
-    const muzzleMeta = MUZZLE_DEVICES.find((m) => m.id === this.tuneState.muzzleDevice);
-    const ammoMeta = AMMO_PRESETS.find((a) => a.id === this.tuneState.ammoPreset);
+    const muzzleMeta = getMuzzleDeviceById(this.tuneState.muzzleDevice, this.profile);
+    const ammoMeta = getAmmoPresetById(this.tuneState.ammoPreset, this.profile);
 
     this.hud.updateSpecAndBallistics({
       profile: this.profile,
