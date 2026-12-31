@@ -39,11 +39,23 @@ const STEM_NAMES = ["blast", "mech", "crack", "shells", "tail"];
 // Match stem send weights in `patch-template.json` so soloed/muted mixes match `main` balance.
 const STEM_MIX_WEIGHTS = {
   blast: 1.0,
-  mech: 1.5849,
+  mech: 3.1623,
   crack: 0.8414,
-  shells: 2.0,
+  shells: 3.9811,
   tail: 0.5957,
 };
+
+// Pre-allocated staggered outdoor supersonic bullet-crack terrain reflection schedules
+// (`supersonic_refl` adds its own ~75-81 ms Mach-cone transit latency, producing a rolling
+// tearing slapback across ~85-480 ms after the muzzle blast; zero alloc in process()).
+const REFL_DELAYS_CANYON_MS = new Float64Array([0.0, 58.0, 148.0, 272.0]);
+const REFL_VELS_CANYON = new Float64Array([0.95, 0.76, 0.58, 0.4]);
+const REFL_DELAYS_VALLEY_MS = new Float64Array([8.0, 72.0, 165.0, 295.0]);
+const REFL_VELS_VALLEY = new Float64Array([1.45, 1.15, 0.85, 0.56]);
+const REFL_DELAYS_FOREST_MS = new Float64Array([0.0, 52.0, 128.0, 225.0]);
+const REFL_VELS_FOREST = new Float64Array([1.25, 0.92, 0.62, 0.38]);
+const REFL_DELAYS_TUNNEL_MS = new Float64Array([0.0]);
+const REFL_VELS_TUNNEL = new Float64Array([0.55]);
 
 // Pending event action codes (zero closures/allocations on audio hot path).
 const ACTION_NONE = 0;
@@ -95,8 +107,8 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       tail: true,
     };
     this.allStemsEnabled = true;
-    this.currentMicSplDb = 132.0;
-    this.stemCalScale = computeStemCalibrationScale(null, "blast", 132.0).scale;
+    this.currentMicSplDb = 156.0;
+    this.stemCalScale = computeStemCalibrationScale(null, "blast", 156.0).scale;
     this.o2RecoveryTauS = 15.0;
     this.o2DepleteRetain = 0.15;
     this.o2FloorFraction = 0.05;
@@ -746,7 +758,8 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       tag: 0,
     });
 
-    // 3. Downrange BallisticNWave supersonic crack / subsonic passby whiz (ONLY in downrange_flyby).
+    // 3. Downrange BallisticNWave supersonic crack / subsonic passby whiz (ONLY in downrange_flyby),
+    //    or terrain-reflected outdoor supersonic crack tail in Shooter POV & Bystander (`mach > 1.0`).
     if (this.tuneState.perspective === "downrange_flyby") {
       this.scheduleEvent({
         sample: ignitionSample,
@@ -755,6 +768,8 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         velocity: 1.0,
         tag: 0,
       });
+    } else {
+      this.scheduleSupersonicReflections(ignitionSample);
     }
 
     // 4. Gas-key unlock & BCG rearward travel along anodized upper receiver rails.
@@ -874,6 +889,54 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       barrelLengthIn: this.tuneState.barrelLengthIn,
     });
     this.postWeaponState();
+  }
+
+  /**
+   * Schedules staggered decaying terrain-reflected supersonic Mach-cone crack taps on
+   * `supersonic_refl` (routed exclusively into `env_space`) for Shooter POV & Bystander
+   * when firing supersonic ammunition (`machNumber > 1.0`). Completely silent on Subsonic
+   * (`<= 1.0`) and in `indoor_range`. Zero heap allocations.
+   */
+  scheduleSupersonicReflections(ignitionSample) {
+    const mach = clampNumber(this.tuneState.machNumber, 0.3, 5.0, 2.74);
+    if (mach <= 1.0) return;
+
+    const env = this.tuneState.environment || "indoor_range";
+    let delays = null;
+    let vels = null;
+    if (env === "urban_canyon") {
+      delays = REFL_DELAYS_CANYON_MS;
+      vels = REFL_VELS_CANYON;
+    } else if (env === "open_valley") {
+      delays = REFL_DELAYS_VALLEY_MS;
+      vels = REFL_VELS_VALLEY;
+    } else if (env === "forest") {
+      delays = REFL_DELAYS_FOREST_MS;
+      vels = REFL_VELS_FOREST;
+    } else if (env === "concrete_tunnel") {
+      delays = REFL_DELAYS_TUNNEL_MS;
+      vels = REFL_VELS_TUNNEL;
+    } else {
+      return; // indoor_range: 22m backstop absorbs projectile before long Mach-cone reflection.
+    }
+
+    const machScale = clampNumber((mach - 1.0) / 1.74, 0.2, 1.35, 1.0);
+    // Bystander uses 146 dB SPL mic sensitivity (+10 dB hotter than Shooter POV 156 dB SPL).
+    const perspScale = this.tuneState.perspective === "bystander" ? 0.52 : 1.0;
+
+    for (let i = 0; i < delays.length; i++) {
+      const jitterMs = delays[i] > 0.0 ? delays[i] * this.nextRandSigned() * 0.08 : 0.0;
+      const delayMs = Math.max(0.0, delays[i] + jitterMs);
+      const velJitter = 1.0 + this.nextRandSigned() * 0.08;
+      const vel = clampNumber(vels[i] * machScale * perspScale * velJitter, 0.02, 2.5, 0.4);
+      this.scheduleEvent({
+        sample: ignitionSample + this.msToSamples(delayMs),
+        priority: PRIO_MECH,
+        nodeId: "supersonic_refl",
+        velocity: vel,
+        tag: 0,
+      });
+    }
   }
 
   scheduleBrassBounces(ejectSample, casingId) {

@@ -97,7 +97,7 @@ export const PERSPECTIVES = [
     mechDistanceM: 0.28,
     shellsDistanceM: 1.55,
     panAzimuthDeg: 0.0,
-    micSensitivitySplDb: 132.0,
+    micSensitivitySplDb: 156.0,
     enableCrack: false,
   },
   {
@@ -110,7 +110,7 @@ export const PERSPECTIVES = [
     mechDistanceM: 5.5,
     shellsDistanceM: 5.8,
     panAzimuthDeg: -10.0,
-    micSensitivitySplDb: 130.0,
+    micSensitivitySplDb: 146.0,
     enableCrack: false,
   },
   {
@@ -123,7 +123,7 @@ export const PERSPECTIVES = [
     mechDistanceM: 65.0,
     shellsDistanceM: 65.0,
     panAzimuthDeg: 6.0,
-    micSensitivitySplDb: 128.0,
+    micSensitivitySplDb: 140.0,
     enableCrack: true,
   },
 ];
@@ -325,7 +325,7 @@ export function computeLiveMacroValues(profile, tuneState) {
     surface_hardness: clampNumber(surface.hardness, 0.1, 1.0, 0.9),
     pan_azimuth_deg: clampNumber(persp.panAzimuthDeg, -90.0, 90.0, 0.0),
     rt60_scale: clampNumber(st.rt60Scale, 0.2, 3.0, 1.0),
-    mic_sensitivity_spl_db: clampNumber(persp.micSensitivitySplDb, 100.0, 165.0, 132.0),
+    mic_sensitivity_spl_db: clampNumber(persp.micSensitivitySplDb, 100.0, 175.0, 156.0),
     mic_overload: clampNumber(st.micOverload, 0.0, 1.0, 0.45),
     cinematic_punch: clampNumber(st.cinematicPunch, 0.0, 1.0, 0.6),
   };

@@ -3,7 +3,7 @@
   "meta": {
     "name": "m4a1_556_carbine",
     "category": "weapon.firearm",
-    "description": "Multi-layer physical M4A1 5.56x45mm NATO procedural firearm patch with FirearmBlast (precursor, uncorking shock, barrel tube resonance, A2/brake/suppressor + O2 FRP, port pop), BallisticNWave supersonic crack / subsonic whiz, heavily damped forged-steel BCG/receiver + loaded STANAG mag + dual anodized rail/magwell slide-scrape friction + tight AR-15 buffer coil foley, crisp 5.56 brass floor clinks, 5 acoustic spaces, and calibrated GameFeelMaster."
+    "description": "Multi-layer physical M4A1 5.56x45mm NATO procedural firearm patch with FirearmBlast (precursor, uncorking shock, barrel tube resonance, A2/brake/suppressor + O2 FRP, port pop), BallisticNWave direct downrange crack/whiz + terrain-reflected outdoor supersonic Mach-cone crack tail, heavily damped forged-steel BCG/receiver + loaded STANAG mag + dual anodized rail/magwell slide-scrape friction + tight AR-15 buffer coil foley, crisp 5.56 brass floor clinks, 5 acoustic spaces, and high-headroom GameFeelMaster."
   },
   "render": {
     "sample_rate": 48000,
@@ -125,9 +125,9 @@
       "description": "Multiplier scaling active AcousticSpace RT60 reverberation tail"
     },
     "mic_sensitivity_spl_db": {
-      "default": 132,
+      "default": 156,
       "min": 100,
-      "max": 165,
+      "max": 175,
       "unit": "dB SPL",
       "description": "Virtual microphone 0 dBFS reference sensitivity in dB SPL"
     },
@@ -265,6 +265,32 @@
         "downrange_distance_m": "macros.listener_distance_m",
         "ambient_temp_c": 20,
         "wake_mix": 0.62
+      }
+    },
+    "supersonic_refl": {
+      "type": "BallisticNWave",
+      "config": {
+        "caliber_mm": 5.56,
+        "projectile_length_mm": 23
+      },
+      "params": {
+        "mach_number": "macros.mach_number",
+        "miss_distance_m": 18,
+        "downrange_distance_m": 30,
+        "ambient_temp_c": 20,
+        "wake_mix": 1.05
+      }
+    },
+    "refl_filter": {
+      "type": "utility.Filter",
+      "config": {
+        "filter_type": "BandPass",
+        "slope_db_oct": 12
+      },
+      "params": {
+        "cutoff_hz": 2450,
+        "q": 0.62,
+        "gain_db": 0
       }
     },
     "sear_exciter": {
@@ -1246,7 +1272,7 @@
     {
       "from": "receiver_body.out",
       "to": "mech_air.in",
-      "gain_db": -1
+      "gain_db": 17
     },
     {
       "from": "bolt_exciter.out",
@@ -1256,7 +1282,7 @@
     {
       "from": "bolt_body.out",
       "to": "mech_air.in",
-      "gain_db": -5.5
+      "gain_db": 12.5
     },
     {
       "from": "buffer_exciter.out",
@@ -1266,7 +1292,7 @@
     {
       "from": "buffer_spring.out",
       "to": "mech_air.in",
-      "gain_db": -12
+      "gain_db": 6
     },
     {
       "from": "mag_exciter.out",
@@ -1276,7 +1302,7 @@
     {
       "from": "mag_body.out",
       "to": "mech_air.in",
-      "gain_db": -6.5
+      "gain_db": 11.5
     },
     {
       "from": "scrape_noise.out",
@@ -1301,12 +1327,12 @@
     {
       "from": "mag_scrape_body.out",
       "to": "mech_air.in",
-      "gain_db": -9
+      "gain_db": 9
     },
     {
       "from": "mag_scrape_rasp.out",
       "to": "mech_air.in",
-      "gain_db": -5.5
+      "gain_db": 12.5
     },
     {
       "from": "scrape_noise.out",
@@ -1331,12 +1357,12 @@
     {
       "from": "rail_scrape_body.out",
       "to": "mech_air.in",
-      "gain_db": -8
+      "gain_db": 10
     },
     {
       "from": "rail_scrape_rasp.out",
       "to": "mech_air.in",
-      "gain_db": -4
+      "gain_db": 14
     },
     {
       "from": "brass_exciter.out",
@@ -1346,7 +1372,7 @@
     {
       "from": "brass_shell.out",
       "to": "shells_air.in",
-      "gain_db": 5.5
+      "gain_db": 23.5
     },
     {
       "from": "floor_exciter.out",
@@ -1356,7 +1382,7 @@
     {
       "from": "floor_body.out",
       "to": "shells_air.in",
-      "gain_db": -2
+      "gain_db": 16
     },
     {
       "from": "blast_air.out",
@@ -1371,12 +1397,12 @@
     {
       "from": "mech_air.out",
       "to": "dry_pan.in",
-      "gain_db": 4
+      "gain_db": 10
     },
     {
       "from": "shells_air.out",
       "to": "dry_pan.in",
-      "gain_db": 6
+      "gain_db": 12
     },
     {
       "from": "blast_air.out",
@@ -1389,14 +1415,24 @@
       "gain_db": -9
     },
     {
+      "from": "supersonic_refl.out",
+      "to": "refl_filter.in",
+      "gain_db": 0
+    },
+    {
+      "from": "refl_filter.out",
+      "to": "env_space.in",
+      "gain_db": 24
+    },
+    {
       "from": "mech_air.out",
       "to": "env_space.in",
-      "gain_db": -11
+      "gain_db": -5
     },
     {
       "from": "shells_air.out",
       "to": "env_space.in",
-      "gain_db": -8
+      "gain_db": -2
     },
     {
       "from": "dry_pan.out",
