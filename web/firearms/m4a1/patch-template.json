@@ -1,0 +1,560 @@
+{
+  "schema_version": "2.0",
+  "meta": {
+    "name": "m4a1_556_carbine",
+    "category": "weapon.firearm",
+    "description": "Multi-layer physical M4A1 5.56x45mm NATO procedural firearm patch with FirearmBlast (precursor, uncorking shock, barrel tube resonance, A2/brake/suppressor + O2 FRP, port pop), BallisticNWave supersonic crack / subsonic whiz, steel BCG + AR-15 buffer spring twang + aluminum STANAG mag foley, hollow cylindrical brass casing floor bounces, 5 acoustic spaces, and calibrated GameFeelMaster."
+  },
+  "render": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "bit_depth": "pcm24",
+    "duration_s": 2.4,
+    "seed": 556041
+  },
+  "macros": {
+    "barrel_length_m": {
+      "default": 0.3683,
+      "min": 0.2,
+      "max": 0.65,
+      "unit": "m",
+      "description": "Barrel length in meters (10.3\" = 0.262m, 14.5\" = 0.368m, 20\" = 0.508m)"
+    },
+    "muzzle_pressure_mpa": {
+      "default": 68.0,
+      "min": 15.0,
+      "max": 160.0,
+      "unit": "MPa",
+      "description": "Uncorking propellant gas pressure at muzzle driven by ammunition load"
+    },
+    "muzzle_device": {
+      "default": 0.0,
+      "min": 0.0,
+      "max": 2.0,
+      "description": "Discrete muzzle device selector (0 = A2 Flash Hider, 1 = Muzzle Brake, 2 = Suppressor)"
+    },
+    "blast_azimuth_deg": {
+      "default": 170.0,
+      "min": -180.0,
+      "max": 180.0,
+      "unit": "deg",
+      "description": "Observer angle off muzzle axis (0 = downrange, 90 = side, 170 = shooter ear)"
+    },
+    "suppressor_damping": {
+      "default": 0.78,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Multi-stage suppressor baffle cascade attenuation and gas-bleed damping"
+    },
+    "frp_intensity": {
+      "default": 0.75,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Cold-bore suppressor First-Round Pop (O2 flash-ignition) gain"
+    },
+    "mach_number": {
+      "default": 2.74,
+      "min": 0.3,
+      "max": 5.0,
+      "unit": "Mach",
+      "description": "Projectile Mach number (>1.0 supersonic Whitham N-wave, <=1.0 subsonic aerodynamic whiz)"
+    },
+    "miss_distance_m": {
+      "default": 3.0,
+      "min": 0.5,
+      "max": 100.0,
+      "unit": "m",
+      "description": "Lateral closest-approach distance for downrange BallisticNWave"
+    },
+    "listener_distance_m": {
+      "default": 0.75,
+      "min": 0.35,
+      "max": 500.0,
+      "unit": "m",
+      "description": "Listener distance from muzzle for blast AtmosphericPropagation and downrange crack timing"
+    },
+    "mech_distance_m": {
+      "default": 0.28,
+      "min": 0.2,
+      "max": 500.0,
+      "unit": "m",
+      "description": "Effective acoustic distance from receiver/action to listener"
+    },
+    "shells_distance_m": {
+      "default": 1.55,
+      "min": 0.5,
+      "max": 500.0,
+      "unit": "m",
+      "description": "Effective acoustic distance from floor brass impact zone to listener"
+    },
+    "bolt_weight": {
+      "default": 0.5,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Normalized bolt/receiver effective mass scaling modal frequencies"
+    },
+    "bolt_damping": {
+      "default": 0.45,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Normalized mechanical action modal damping"
+    },
+    "buffer_twang": {
+      "default": 0.65,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "AR-15 helical buffer spring excitation strength and metallic sustain"
+    },
+    "surface_hardness": {
+      "default": 0.9,
+      "min": 0.1,
+      "max": 1.0,
+      "description": "Floor contact stiffness governing Hertzian pulse bandwidth on brass bounces"
+    },
+    "pan_azimuth_deg": {
+      "default": 0.0,
+      "min": -90.0,
+      "max": 90.0,
+      "unit": "deg",
+      "description": "Dry spatial azimuth pan angle"
+    },
+    "rt60_scale": {
+      "default": 1.0,
+      "min": 0.2,
+      "max": 3.0,
+      "description": "Multiplier scaling active AcousticSpace RT60 reverberation tail"
+    },
+    "mic_sensitivity_spl_db": {
+      "default": 132.0,
+      "min": 100.0,
+      "max": 165.0,
+      "unit": "dB SPL",
+      "description": "Virtual microphone 0 dBFS reference sensitivity in dB SPL"
+    },
+    "mic_overload": {
+      "default": 0.45,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Asymmetric virtual microphone capsule soft-saturation intensity"
+    },
+    "cinematic_punch": {
+      "default": 0.6,
+      "min": 0.0,
+      "max": 1.0,
+      "description": "Game-feel transient attack and pitch-swept sub-harmonic punch blend"
+    }
+  },
+  "events": [
+    {
+      "id": "sear_release",
+      "time_s": 0.0,
+      "target": "sear_exciter",
+      "velocity": 0.72,
+      "tag": 0
+    },
+    {
+      "id": "muzzle_ignition",
+      "time_s": 0.0022,
+      "target": "blast",
+      "velocity": 1.0,
+      "tag": 0
+    },
+    {
+      "id": "bolt_unlock",
+      "time_s": 0.0085,
+      "target": "bolt_exciter",
+      "velocity": 0.32,
+      "tag": 0
+    },
+    {
+      "id": "bolt_rear_bottom",
+      "time_s": 0.036,
+      "target": "bolt_exciter",
+      "velocity": 0.92,
+      "tag": 0
+    },
+    {
+      "id": "buffer_spring_twang",
+      "time_s": 0.0375,
+      "target": "buffer_exciter",
+      "velocity": 0.75,
+      "tag": 0
+    },
+    {
+      "id": "bolt_lockup",
+      "time_s": 0.068,
+      "target": "bolt_exciter",
+      "velocity": 0.85,
+      "tag": 0
+    },
+    {
+      "id": "brass_bounce_1",
+      "time_s": 0.74,
+      "target": "brass_exciter",
+      "velocity": 0.95,
+      "tag": 0
+    },
+    {
+      "id": "floor_bounce_1",
+      "time_s": 0.74,
+      "target": "floor_exciter",
+      "velocity": 0.85,
+      "tag": 0
+    },
+    {
+      "id": "brass_bounce_2",
+      "time_s": 1.32,
+      "target": "brass_exciter",
+      "velocity": 0.56,
+      "tag": 0
+    },
+    {
+      "id": "floor_bounce_2",
+      "time_s": 1.32,
+      "target": "floor_exciter",
+      "velocity": 0.48,
+      "tag": 0
+    }
+  ],
+  "nodes": {
+    "blast": {
+      "type": "FirearmBlast",
+      "config": {
+        "caliber_mm": 5.56,
+        "baffle_count": 7
+      },
+      "params": {
+        "barrel_length_m": "macros.barrel_length_m",
+        "muzzle_pressure_mpa": "macros.muzzle_pressure_mpa",
+        "muzzle_device": "macros.muzzle_device",
+        "azimuth_deg": "macros.blast_azimuth_deg",
+        "brake_port_redirect": 0.72,
+        "suppressor_damping": "macros.suppressor_damping",
+        "frp_intensity": "macros.frp_intensity",
+        "port_pop_mix": 0.6,
+        "bore_resonance_mix": 0.68,
+        "gas_turbulence": 0.92,
+        "shot_variance": 0.065
+      }
+    },
+    "blast_air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": true,
+        "max_distance_m": 600.0
+      },
+      "params": {
+        "distance_m": "macros.listener_distance_m",
+        "source_height_m": 1.5,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 35000.0,
+        "temp_c": 20.0,
+        "humidity_pct": 50.0,
+        "pressure_kpa": 101.325
+      }
+    },
+    "nwave": {
+      "type": "BallisticNWave",
+      "config": {
+        "caliber_mm": 5.56,
+        "projectile_length_mm": 23.0
+      },
+      "params": {
+        "mach_number": "macros.mach_number",
+        "miss_distance_m": "macros.miss_distance_m",
+        "downrange_distance_m": "macros.listener_distance_m",
+        "ambient_temp_c": 20.0,
+        "wake_mix": 0.62
+      }
+    },
+    "sear_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 4.5,
+        "contact_hardness": 0.96,
+        "roughness": 0.2
+      }
+    },
+    "receiver_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 24
+      },
+      "params": {
+        "size_scale": "0.16 + 0.14 * macros.bolt_weight",
+        "damping_scale": "2.2 + 7.5 * macros.bolt_damping",
+        "inharmonicity": 0.16,
+        "strike_position": 0.32,
+        "residual_mix": 0.55
+      }
+    },
+    "bolt_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 7.2,
+        "contact_hardness": 0.94,
+        "roughness": 0.25
+      }
+    },
+    "bolt_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 32
+      },
+      "params": {
+        "size_scale": "0.2 + 0.22 * macros.bolt_weight",
+        "damping_scale": "1.8 + 7.2 * macros.bolt_damping",
+        "inharmonicity": 0.18,
+        "strike_position": 0.38,
+        "residual_mix": 0.62
+      }
+    },
+    "buffer_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": "0.05 + 6.5 * macros.buffer_twang",
+        "contact_hardness": 0.68,
+        "roughness": 0.15
+      }
+    },
+    "buffer_spring": {
+      "type": "ModalBank",
+      "config": {
+        "material": "steel",
+        "mode_count": 16,
+        "modes": [
+          { "freq_hz": 248.0, "gain": 0.42, "t60_s": 0.36, "shape_pos": 0.22 },
+          { "freq_hz": 312.0, "gain": 0.36, "t60_s": 0.34, "shape_pos": 0.37 },
+          { "freq_hz": 386.0, "gain": 0.38, "t60_s": 0.31, "shape_pos": 0.51 },
+          { "freq_hz": 468.0, "gain": 0.32, "t60_s": 0.29, "shape_pos": 0.64 },
+          { "freq_hz": 518.0, "gain": 0.28, "t60_s": 0.27, "shape_pos": 0.78 },
+          { "freq_hz": 648.0, "gain": 0.24, "t60_s": 0.24, "shape_pos": 0.29 },
+          { "freq_hz": 824.0, "gain": 0.22, "t60_s": 0.21, "shape_pos": 0.44 },
+          { "freq_hz": 1065.0, "gain": 0.2, "t60_s": 0.19, "shape_pos": 0.61 },
+          { "freq_hz": 1385.0, "gain": 0.18, "t60_s": 0.17, "shape_pos": 0.33 },
+          { "freq_hz": 1790.0, "gain": 0.16, "t60_s": 0.15, "shape_pos": 0.72 },
+          { "freq_hz": 2290.0, "gain": 0.14, "t60_s": 0.13, "shape_pos": 0.18 },
+          { "freq_hz": 2870.0, "gain": 0.12, "t60_s": 0.11, "shape_pos": 0.56 },
+          { "freq_hz": 3560.0, "gain": 0.1, "t60_s": 0.095, "shape_pos": 0.83 },
+          { "freq_hz": 4380.0, "gain": 0.085, "t60_s": 0.08, "shape_pos": 0.41 },
+          { "freq_hz": 5340.0, "gain": 0.068, "t60_s": 0.068, "shape_pos": 0.67 },
+          { "freq_hz": 6420.0, "gain": 0.052, "t60_s": 0.055, "shape_pos": 0.25 }
+        ]
+      },
+      "params": {
+        "size_scale": 1.0,
+        "damping_scale": "2.4 - 1.55 * macros.buffer_twang",
+        "inharmonicity": 0.08,
+        "strike_position": 0.27,
+        "residual_mix": 0.18
+      }
+    },
+    "mag_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 5.5,
+        "contact_hardness": 0.85,
+        "roughness": 0.35
+      }
+    },
+    "mag_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "aluminum",
+        "mode_count": 24
+      },
+      "params": {
+        "size_scale": 0.42,
+        "damping_scale": 3.4,
+        "inharmonicity": 0.12,
+        "strike_position": 0.31,
+        "residual_mix": 0.45
+      }
+    },
+    "mech_air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": false,
+        "max_distance_m": 600.0
+      },
+      "params": {
+        "distance_m": "macros.mech_distance_m",
+        "source_height_m": 1.5,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 35000.0,
+        "temp_c": 20.0,
+        "humidity_pct": 50.0,
+        "pressure_kpa": 101.325
+      }
+    },
+    "brass_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 3.4,
+        "contact_hardness": "macros.surface_hardness",
+        "roughness": 0.25
+      }
+    },
+    "brass_shell": {
+      "type": "ModalBank",
+      "config": {
+        "material": "brass",
+        "mode_count": 14,
+        "modes": [
+          { "freq_hz": 3680.0, "gain": 0.42, "t60_s": 0.3, "shape_pos": 0.24 },
+          { "freq_hz": 4390.0, "gain": 0.38, "t60_s": 0.28, "shape_pos": 0.41 },
+          { "freq_hz": 5140.0, "gain": 0.36, "t60_s": 0.25, "shape_pos": 0.63 },
+          { "freq_hz": 5980.0, "gain": 0.34, "t60_s": 0.23, "shape_pos": 0.19 },
+          { "freq_hz": 6840.0, "gain": 0.31, "t60_s": 0.21, "shape_pos": 0.54 },
+          { "freq_hz": 7760.0, "gain": 0.28, "t60_s": 0.18, "shape_pos": 0.77 },
+          { "freq_hz": 8690.0, "gain": 0.26, "t60_s": 0.16, "shape_pos": 0.32 },
+          { "freq_hz": 9580.0, "gain": 0.24, "t60_s": 0.14, "shape_pos": 0.68 },
+          { "freq_hz": 10540.0, "gain": 0.21, "t60_s": 0.12, "shape_pos": 0.15 },
+          { "freq_hz": 11480.0, "gain": 0.18, "t60_s": 0.105, "shape_pos": 0.47 },
+          { "freq_hz": 12390.0, "gain": 0.16, "t60_s": 0.09, "shape_pos": 0.82 },
+          { "freq_hz": 13260.0, "gain": 0.14, "t60_s": 0.08, "shape_pos": 0.36 },
+          { "freq_hz": 13940.0, "gain": 0.12, "t60_s": 0.07, "shape_pos": 0.59 },
+          { "freq_hz": 14620.0, "gain": 0.09, "t60_s": 0.06, "shape_pos": 0.27 }
+        ]
+      },
+      "params": {
+        "size_scale": 1.0,
+        "damping_scale": 1.0,
+        "inharmonicity": 0.05,
+        "strike_position": 0.29,
+        "residual_mix": 0.28
+      }
+    },
+    "floor_exciter": {
+      "type": "ContactExciter",
+      "config": {
+        "exciter_mode": "Impact"
+      },
+      "params": {
+        "impact_velocity_mps": 2.9,
+        "contact_hardness": "macros.surface_hardness",
+        "roughness": 0.4
+      }
+    },
+    "floor_body": {
+      "type": "ModalBank",
+      "config": {
+        "material": "concrete",
+        "mode_count": 20
+      },
+      "params": {
+        "size_scale": 0.85,
+        "damping_scale": 1.8,
+        "inharmonicity": 0.1,
+        "strike_position": 0.34,
+        "residual_mix": 0.55
+      }
+    },
+    "shells_air": {
+      "type": "AtmosphericPropagation",
+      "config": {
+        "apply_propagation_delay": false,
+        "max_distance_m": 600.0
+      },
+      "params": {
+        "distance_m": "macros.shells_distance_m",
+        "source_height_m": 0.05,
+        "listener_height_m": 1.6,
+        "ground_flow_resistivity": 35000.0,
+        "temp_c": 20.0,
+        "humidity_pct": 50.0,
+        "pressure_kpa": 101.325
+      }
+    },
+    "dry_pan": {
+      "type": "SpatialPanner",
+      "config": {
+        "enable_itd": true
+      },
+      "params": {
+        "azimuth_deg": "macros.pan_azimuth_deg",
+        "width": 1.0
+      }
+    },
+    "env_space": {
+      "type": "AcousticSpace",
+      "config": {
+        "space_mode": "IndoorShoebox",
+        "room_dimensions_m": [8.5, 22.0, 3.4]
+      },
+      "params": {
+        "wall_absorption": 0.34,
+        "rt60_s": "clamp(0.85 * macros.rt60_scale, 0.05, 18.0)",
+        "early_mix": 0.58,
+        "wet_mix": 1.0
+      }
+    },
+    "master": {
+      "type": "GameFeelMaster",
+      "config": {
+        "oversample_factor": 4,
+        "lookahead_ms": 2.0
+      },
+      "params": {
+        "mic_sensitivity_spl_db": "macros.mic_sensitivity_spl_db",
+        "mic_overload": "macros.mic_overload",
+        "transient_attack": "0.45 * macros.cinematic_punch",
+        "sub_punch_db": "6.5 * macros.cinematic_punch",
+        "sub_start_hz": 92.0,
+        "sub_end_hz": 40.0,
+        "sub_decay_ms": 62.0,
+        "true_peak_dbtp": -1.0
+      }
+    }
+  },
+  "connections": [
+    { "from": "blast.out", "to": "blast_air.in", "gain_db": 0.0 },
+    { "from": "sear_exciter.out", "to": "receiver_body.in", "gain_db": 0.0 },
+    { "from": "receiver_body.out", "to": "mech_air.in", "gain_db": 2.0 },
+    { "from": "bolt_exciter.out", "to": "bolt_body.in", "gain_db": 0.0 },
+    { "from": "bolt_body.out", "to": "mech_air.in", "gain_db": 4.0 },
+    { "from": "buffer_exciter.out", "to": "buffer_spring.in", "gain_db": 0.0 },
+    { "from": "buffer_spring.out", "to": "mech_air.in", "gain_db": 2.5 },
+    { "from": "mag_exciter.out", "to": "mag_body.in", "gain_db": 0.0 },
+    { "from": "mag_body.out", "to": "mech_air.in", "gain_db": 2.5 },
+    { "from": "brass_exciter.out", "to": "brass_shell.in", "gain_db": 0.0 },
+    { "from": "brass_shell.out", "to": "shells_air.in", "gain_db": 5.0 },
+    { "from": "floor_exciter.out", "to": "floor_body.in", "gain_db": 0.0 },
+    { "from": "floor_body.out", "to": "shells_air.in", "gain_db": -2.5 },
+    { "from": "blast_air.out", "to": "dry_pan.in", "gain_db": 0.0 },
+    { "from": "nwave.out", "to": "dry_pan.in", "gain_db": -1.5 },
+    { "from": "mech_air.out", "to": "dry_pan.in", "gain_db": 6.0 },
+    { "from": "shells_air.out", "to": "dry_pan.in", "gain_db": 6.0 },
+    { "from": "blast_air.out", "to": "env_space.in", "gain_db": -3.5 },
+    { "from": "nwave.out", "to": "env_space.in", "gain_db": -9.0 },
+    { "from": "mech_air.out", "to": "env_space.in", "gain_db": -9.0 },
+    { "from": "shells_air.out", "to": "env_space.in", "gain_db": -8.0 },
+    { "from": "dry_pan.out", "to": "master.in", "gain_db": 0.0 },
+    { "from": "env_space.out", "to": "master.in", "gain_db": -4.5 }
+  ],
+  "outputs": {
+    "main": "master.out",
+    "blast": "blast_air.out",
+    "mech": "mech_air.out",
+    "crack": "nwave.out",
+    "shells": "shells_air.out",
+    "tail": "env_space.out"
+  }
+}

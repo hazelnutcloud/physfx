@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0",
+  "defaultFirearm": "m4a1",
+  "firearms": [
+    {
+      "id": "m4a1",
+      "name": "M4A1 Carbine",
+      "shortLabel": "M4A1 5.56",
+      "caliber": "5.56×45mm NATO",
+      "action": "Direct Impingement · Rotating Bolt",
+      "status": "ready",
+      "profilePath": "./firearms/m4a1/profile.json",
+      "patchTemplatePath": "./firearms/m4a1/patch-template.json",
+      "modelPath": "./firearms/m4a1/model.glb"
+    },
+    {
+      "id": "g19",
+      "name": "G19 Pistol",
+      "shortLabel": "G19 9MM",
+      "caliber": "9×19mm Parabellum",
+      "action": "Short Recoil · Striker Fired",
+      "status": "locked"
+    },
+    {
+      "id": "m870",
+      "name": "M870 Shotgun",
+      "shortLabel": "M870 12GA",
+      "caliber": "12 Gauge (18.5mm)",
+      "action": "Pump Action · Tubular Magazine",
+      "status": "locked"
+    },
+    {
+      "id": "akm",
+      "name": "AKM Rifle",
+      "shortLabel": "AKM 7.62",
+      "caliber": "7.62×39mm Soviet",
+      "action": "Long-Stroke Gas Piston",
+      "status": "locked"
+    },
+    {
+      "id": "m82",
+      "name": "M82 Anti-Materiel",
+      "shortLabel": "M82 .50",
+      "caliber": ".50 BMG (12.7×99mm)",
+      "action": "Short Recoil · Dual-Baffle Brake",
+      "status": "locked"
+    },
+    {
+      "id": "m134",
+      "name": "M134 Minigun",
+      "shortLabel": "M134 7.62",
+      "caliber": "7.62×51mm NATO",
+      "action": "6-Barrel Electric Rotary",
+      "status": "locked"
+    }
+  ]
+}

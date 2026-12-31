@@ -1,0 +1,103 @@
+{
+  "id": "m4a1",
+  "name": "M4A1 Carbine",
+  "shortLabel": "M4A1 5.56",
+  "caliberLabel": "5.56×45mm NATO",
+  "actionLabel": "Direct Impingement · Rotating 7-Lug Bolt",
+  "caliberMm": 5.56,
+  "projectileLengthMm": 23.0,
+  "projectileMassGrains": 62,
+  "magCapacity": 30,
+  "chamberCapacity": 1,
+  "fireModes": ["safe", "semi", "burst", "auto"],
+  "defaultFireMode": "semi",
+  "burstCount": 3,
+  "defaultRpm": 800,
+  "rpmBounds": [600, 1050],
+  "cyclicJitterPct": 0.025,
+  "defaultBarrelLengthIn": 14.5,
+  "barrelLengthInBounds": [10.3, 20.0],
+  "barrelPresetsIn": [10.3, 14.5, 20.0],
+  "baseMuzzlePressureMpa": 68.0,
+  "baffleCount": 7,
+  "kinematics": {
+    "hammerFallMs": 2.2,
+    "boltUnlockMs": 8.5,
+    "boltRearBottomMs": 36.0,
+    "bufferTwangDelayMs": 37.5,
+    "brassEjectDelayMs": 42.0,
+    "boltLockOpenMs": 54.0,
+    "boltLockupMs": 68.0,
+    "boltTravelM": 0.088
+  },
+  "suppressorO2": {
+    "recoveryTauS": 15.0,
+    "depleteRetain": 0.15,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.4,
+    "initialVyMinMps": 1.25,
+    "initialVyMaxMps": 1.65,
+    "gravityMps2": 9.81,
+    "minBounces": 4,
+    "maxBounces": 6
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 110,
+      "magIn": 640,
+      "magSeat": 880,
+      "boltRelease": 1240,
+      "boltHome": 1282,
+      "rackPull": 1240,
+      "rackRelease": 1460,
+      "complete": 1850
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 130,
+      "magIn": 720,
+      "magSeat": 980,
+      "complete": 1620
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "railScrape": 85,
+      "pullRear": 185,
+      "releaseForward": 275,
+      "complete": 420
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 42,
+      "complete": 180
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 95,
+      "complete": 340
+    }
+  },
+  "defaults": {
+    "environment": "indoor_range",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "a2",
+    "suppressorDamping": 0.78,
+    "frpIntensity": 0.75,
+    "ammoPreset": "m855",
+    "machNumber": 2.74,
+    "barrelLengthIn": 14.5,
+    "rpm": 800,
+    "boltWeight": 0.5,
+    "boltDamping": 0.45,
+    "bufferTwang": 0.65,
+    "floorSurface": "concrete",
+    "distanceM": 0.75,
+    "rt60Scale": 1.0,
+    "micOverload": 0.45,
+    "cinematicPunch": 0.6
+  }
+}
