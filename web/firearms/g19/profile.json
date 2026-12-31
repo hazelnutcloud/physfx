@@ -1,0 +1,193 @@
+{
+  "id": "g19",
+  "name": "Glock 19",
+  "shortLabel": "G19 9MM",
+  "caliberLabel": "9×19mm Parabellum",
+  "actionLabel": "Short Recoil · Striker Fired",
+  "actionType": "pistol_striker",
+  "caliberMm": 9.0,
+  "projectileLengthMm": 15.5,
+  "projectileMassGrains": 124,
+  "magCapacity": 15,
+  "chamberCapacity": 1,
+  "magLabel": "15RD MAG",
+  "hasBoltLockOpen": true,
+  "hasBufferTwang": false,
+  "fireModes": ["safe", "semi"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "semi": "SEMI"
+  },
+  "defaultFireMode": "semi",
+  "defaultRpm": 600,
+  "rpmBounds": [400, 900],
+  "cyclicJitterPct": 0.03,
+  "defaultBarrelLengthIn": 4.02,
+  "barrelLengthInBounds": [3.4, 5.3],
+  "barrelPresetsIn": [
+    { "value": 3.4, "label": "3.4\" G26" },
+    { "value": 4.02, "label": "4.0\" G19" },
+    { "value": 5.3, "label": "5.3\" G34" }
+  ],
+  "baseMuzzlePressureMpa": 42.0,
+  "baffleCount": 7,
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "Bare / Crown", "shortLabel": "Bare" },
+    { "id": "brake", "code": 1, "label": "Pistol Comp", "shortLabel": "Comp" },
+    { "id": "suppressor", "code": 2, "label": "9mm Suppressor", "shortLabel": "Suppressor" }
+  ],
+  "ammoPresets": [
+    {
+      "id": "fmj_124",
+      "label": "124gr FMJ NATO",
+      "shortLabel": "124gr FMJ",
+      "mach": 1.06,
+      "pressureScale": 1.0
+    },
+    {
+      "id": "hot_115",
+      "label": "115gr +P+ Hot",
+      "shortLabel": "115gr +P+",
+      "mach": 1.24,
+      "pressureScale": 1.26
+    },
+    {
+      "id": "sub_147",
+      "label": "147gr Subsonic",
+      "shortLabel": "147gr Sub",
+      "mach": 0.86,
+      "pressureScale": 0.64
+    }
+  ],
+  "actionLabels": {
+    "rack": "RACK SLIDE",
+    "boltRel": "SLIDE REL",
+    "magEject": "MAG EJECT"
+  },
+  "kinematics": {
+    "hammerFallMs": 1.6,
+    "boltUnlockMs": 4.8,
+    "boltRearBottomMs": 19.5,
+    "bufferTwangDelayMs": 20.5,
+    "brassEjectDelayMs": 22.0,
+    "boltLockOpenMs": 28.5,
+    "boltLockupMs": 39.5,
+    "boltTravelM": 0.042
+  },
+  "suppressorO2": {
+    "recoveryTauS": 15.0,
+    "depleteRetain": 0.14,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.35,
+    "initialVyMinMps": 1.35,
+    "initialVyMaxMps": 1.85,
+    "gravityMps2": 9.81,
+    "minBounces": 4,
+    "maxBounces": 6
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 48,
+      "magIn": 480,
+      "magSeat": 548,
+      "boltRelease": 820,
+      "boltHome": 846,
+      "rackPull": 820,
+      "rackHammerCock": 862,
+      "rackRear": 912,
+      "rackRelease": 1016,
+      "complete": 1240
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 48,
+      "magIn": 510,
+      "magSeat": 578,
+      "complete": 1020
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "hammerCock": 42,
+      "pullRear": 92,
+      "releaseForward": 196,
+      "complete": 310
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 26,
+      "complete": 145
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 48,
+      "magInsertSeat": 68,
+      "complete": 220
+    }
+  },
+  "scene3d": {
+    "floorY": -0.26,
+    "recoilScale": 1.25,
+    "climbScale": 1.45,
+    "boltTravelM": 0.042,
+    "magDropM": 0.15,
+    "magRockAngleDeg": 0.0,
+    "barrelReciprocateM": 0.0,
+    "casingColor": "#e6b84c",
+    "casingScale": 1.0,
+    "muzzleTipOffsetsM": {
+      "a2": 0.010,
+      "brake": 0.029,
+      "suppressor": 0.161
+    },
+    "brakeJetOffsetM": 0.013,
+    "translucentNodes": ["Slide", "Muzzle_Suppressor_Shell"],
+    "internalNodes": [
+      "TiltingBarrel",
+      "RecoilSpring",
+      "StrikerAssembly",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles",
+      "ChamberRound_9mm"
+    ],
+    "accentNodes": ["SlideStop", "FireSelector", "Magazine_G19"],
+    "opaqueNodes": [
+      "LowerFrame",
+      "FrontSight",
+      "RearSight",
+      "Optic_RMR",
+      "Barrel_Assembly",
+      "Muzzle_A2",
+      "Muzzle_Brake"
+    ],
+    "cameraPresets": {
+      "tac34": { "pos": [0.22, 0.075, 0.30], "target": [0.015, -0.012, 0.0], "fov": 35 },
+      "side": { "pos": [0.02, -0.008, 0.38], "target": [0.02, -0.012, 0.0], "fov": 34 },
+      "ejection": { "pos": [0.025, 0.052, 0.19], "target": [0.012, 0.014, 0.0], "fov": 35 },
+      "muzzle": { "pos": [0.24, 0.042, 0.16], "target": [0.105, 0.016, 0.0], "fov": 34 },
+      "shooter": { "pos": [-0.24, 0.050, 0.002], "target": [0.105, 0.044, 0.0], "fov": 42 }
+    }
+  },
+  "defaults": {
+    "environment": "indoor_range",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "a2",
+    "suppressorDamping": 0.82,
+    "frpIntensity": 0.78,
+    "ammoPreset": "fmj_124",
+    "machNumber": 1.06,
+    "barrelLengthIn": 4.02,
+    "rpm": 600,
+    "boltWeight": 0.35,
+    "boltDamping": 0.55,
+    "bufferTwang": 0.0,
+    "floorSurface": "concrete",
+    "distanceM": 0.75,
+    "rt60Scale": 1.0,
+    "micOverload": 0.42,
+    "cinematicPunch": 0.58
+  }
+}
