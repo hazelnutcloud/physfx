@@ -1407,7 +1407,7 @@
     {
       "from": "blast_air.out",
       "to": "env_space.in",
-      "gain_db": -3.5
+      "gain_db": 7.5
     },
     {
       "from": "nwave.out",

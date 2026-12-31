@@ -20,7 +20,7 @@ export const ENVIRONMENTS = [
     wallAbsorption: 0.34,
     baseRt60S: 0.85,
     earlyMix: 0.58,
-    tailSendDb: -3.5,
+    tailSendDb: 7.5,
     groundResistivity: 35000.0,
   },
   {
@@ -35,7 +35,7 @@ export const ENVIRONMENTS = [
     wallAbsorption: 0.32,
     baseRt60S: 1.45,
     earlyMix: 0.45,
-    tailSendDb: -4.5,
+    tailSendDb: 6.5,
     groundResistivity: 200.0,
   },
   {
@@ -50,7 +50,7 @@ export const ENVIRONMENTS = [
     wallAbsorption: 0.18,
     baseRt60S: 1.75,
     earlyMix: 0.62,
-    tailSendDb: -2.5,
+    tailSendDb: 8.5,
     groundResistivity: 45000.0,
   },
   {
@@ -65,7 +65,7 @@ export const ENVIRONMENTS = [
     wallAbsorption: 0.56,
     baseRt60S: 0.95,
     earlyMix: 0.52,
-    tailSendDb: -5.0,
+    tailSendDb: 6.0,
     groundResistivity: 90.0,
   },
   {
@@ -80,7 +80,7 @@ export const ENVIRONMENTS = [
     wallAbsorption: 0.12,
     baseRt60S: 2.35,
     earlyMix: 0.5,
-    tailSendDb: -2.0,
+    tailSendDb: 9.0,
     groundResistivity: 60000.0,
   },
 ];
