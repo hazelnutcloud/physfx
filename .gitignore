@@ -6,3 +6,4 @@
 *.png
 .DS_Store
 /ref
+/web/assets/physfx_ffi.wasm

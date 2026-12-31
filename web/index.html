@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>physfx — Procedural Physics Audio Engine (WebAssembly Live Console)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Status & Transport Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <h1>physfx <span class="badge-wasm">WASM · AudioWorklet</span></h1>
+          <p class="subtitle">Deterministic Procedural Physics Audio Engine · Real-Time C-ABI Runtime</p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip" aria-label="Live DSP Telemetry">
+        <div class="metric">
+          <span class="metric-label">ENGINE</span>
+          <span id="status-engine" class="metric-value status-idle">STANDBY</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">SAMPLE RATE</span>
+          <span id="metric-sr" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">PDC LATENCY</span>
+          <span id="metric-pdc" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">AUDIO CPU</span>
+          <span id="metric-cpu" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">PITCH / ARRIVAL</span>
+          <span id="metric-phys" class="metric-value">—</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-power" class="btn btn-primary">Start Audio Engine</button>
+        <div class="gain-control" title="Master Monitoring Gain (0..300%, soft-limited)">
+          <label for="master-gain">VOL</label>
+          <input id="master-gain" type="range" min="0" max="3.0" step="0.02" value="1.0" />
+          <button id="btn-mute" class="btn btn-icon" title="Mute / Unmute (M)">M</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Console Layout -->
+    <main class="workspace">
+      <!-- Left Sidebar: Preset Library -->
+      <aside class="panel sidebar">
+        <div class="panel-header">
+          <h2>Presets</h2>
+          <span id="preset-count" class="pill">14</span>
+        </div>
+        <div id="preset-list" class="preset-list" role="listbox" aria-label="Physics Audio Presets">
+          <div class="loading-note">Loading presets…</div>
+        </div>
+      </aside>
+
+      <!-- Center Column: Visualizer, Transport, Triggers & Live RTPC Controls -->
+      <section class="center-col">
+        <!-- Visualizer + Stereo Meter -->
+        <div class="panel viz-panel">
+          <div class="panel-header">
+            <div class="preset-title-group">
+              <h2 id="active-preset-name">Select a Preset</h2>
+              <span id="active-preset-badge" class="pill">—</span>
+              <span id="stem-domain-badge" class="pill pill-dim">Line dBFS</span>
+            </div>
+            <div class="stem-bar" id="stem-selector" aria-label="Multi-Stem Audition"></div>
+          </div>
+
+          <div class="viz-body">
+            <div class="canvas-wrap">
+              <canvas id="viz-canvas" width="960" height="320"></canvas>
+              <div class="freq-labels" aria-hidden="true">
+                <span>Nyq</span>
+                <span>10k</span>
+                <span>4k</span>
+                <span>1k</span>
+                <span>500</span>
+                <span>100</span>
+                <span>20Hz</span>
+              </div>
+              <div id="overlay-cta" class="viz-overlay">
+                <button id="btn-overlay-start" class="btn btn-primary btn-lg">
+                  ▶ Click to Start Live WebAssembly Audio
+                </button>
+                <p>Runs all 22 Rust DSP &amp; physics kernels at audio rate inside an AudioWorklet</p>
+              </div>
+            </div>
+
+            <div class="meters" aria-label="Stereo Level Meters">
+              <div class="meter-col">
+                <div class="meter-track">
+                  <div id="meter-rms-l" class="meter-rms"></div>
+                  <div id="meter-peak-l" class="meter-peak"></div>
+                </div>
+                <span class="meter-ch">L</span>
+              </div>
+              <div class="meter-col">
+                <div class="meter-track">
+                  <div id="meter-rms-r" class="meter-rms"></div>
+                  <div id="meter-peak-r" class="meter-peak"></div>
+                </div>
+                <span class="meter-ch">R</span>
+              </div>
+              <div id="meter-db-readout" class="meter-db">-∞ dB</div>
+            </div>
+          </div>
+
+          <p id="active-preset-desc" class="preset-desc"></p>
+        </div>
+
+        <!-- Transport & Live Trigger Pads -->
+        <div class="panel transport-panel">
+          <div class="transport-row">
+            <div class="transport-buttons">
+              <button id="btn-replay" class="btn btn-accent" disabled>
+                ▶ Replay / Fire <kbd>Space</kbd>
+              </button>
+              <button id="btn-pause" class="btn btn-secondary" disabled>Pause</button>
+              <button id="btn-variation" class="btn btn-secondary" disabled title="Compile next deterministic variation with jitter">
+                🎲 Variation <span id="variation-idx">#0</span>
+              </button>
+              <button id="btn-export-wav" class="btn btn-secondary" disabled title="Deterministic offline WASM render to PCM16 WAV">
+                ⬇ Export WAV
+              </button>
+            </div>
+
+            <div class="transport-toggles">
+              <label class="toggle-label" title="Strip patch automation curves so sliders give full live manual control">
+                <input id="chk-freeplay" type="checkbox" />
+                <span>Freeplay (Manual RTPC)</span>
+              </label>
+              <div class="velocity-wrap" title="Live Trigger Pad Velocity">
+                <label for="trigger-velocity">VEL</label>
+                <input id="trigger-velocity" type="range" min="0.1" max="1.5" step="0.05" value="1.0" />
+                <span id="trigger-velocity-val" class="mono">1.00</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="trigger-pads-wrap" class="trigger-pads-wrap hidden">
+            <span class="section-mini-label">LIVE EVENT PADS (polyphonic into live tail)</span>
+            <div id="trigger-pads" class="trigger-pads"></div>
+          </div>
+        </div>
+
+        <!-- Real-Time RTPC Macro Sliders -->
+        <div class="panel controls-panel">
+          <div class="panel-header">
+            <h2>Real-Time RTPC Macros</h2>
+            <span class="hint">Zero-alloc live updates · double-click slider to reset</span>
+          </div>
+          <div id="macro-sliders" class="slider-grid">
+            <div class="empty-note">No macros declared on this patch. Use Direct Node Parameters below.</div>
+          </div>
+        </div>
+
+        <!-- Direct Node Parameter Handles (Collapsible) -->
+        <details class="panel node-params-panel" id="node-params-details">
+          <summary class="panel-header clickable">
+            <div class="summary-left">
+              <h2>Direct Node Parameters</h2>
+              <span id="node-param-count" class="pill">0</span>
+            </div>
+            <input
+              id="node-param-filter"
+              type="search"
+              class="filter-input"
+              placeholder="Filter node or param…"
+              onclick="event.stopPropagation()"
+            />
+          </summary>
+          <div id="node-param-groups" class="node-param-groups"></div>
+        </details>
+      </section>
+
+      <!-- Right Column: Live Patch JSON Editor -->
+      <aside class="panel editor-panel">
+        <div class="panel-header">
+          <h2>Patch JSON</h2>
+          <div class="editor-actions">
+            <button id="btn-format-json" class="btn btn-sm btn-secondary">Format</button>
+            <button id="btn-compile-json" class="btn btn-sm btn-primary" title="Compile & hot-swap live graph (Ctrl+Enter)">
+              Compile <kbd>⌘↵</kbd>
+            </button>
+          </div>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+        <textarea
+          id="patch-editor"
+          class="patch-editor"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Declarative physfx v2.0 Patch JSON Editor"
+        ></textarea>
+
+        <div class="editor-footer">
+          <span id="compile-status" class="mono muted">Ready</span>
+          <span class="mono muted">Schema v2.0 · deny_unknown_fields</span>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
