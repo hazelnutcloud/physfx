@@ -299,160 +299,262 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": 4.8,
-        "contact_hardness": 0.99,
-        "roughness": 0.22
+        "impact_velocity_mps": 6,
+        "contact_hardness": 1,
+        "roughness": 0.24
       }
     },
     "receiver_body": {
       "type": "ModalBank",
       "config": {
         "material": "steel",
-        "mode_count": 24,
+        "mode_count": 41,
         "modes": [
           {
-            "freq_hz": 312,
-            "gain": 0.17,
-            "t60_s": 0.029,
+            "freq_hz": 195,
+            "gain": 0.28,
+            "t60_s": 0.052,
             "shape_pos": 0.645
           },
           {
-            "freq_hz": 416,
-            "gain": 0.2,
-            "t60_s": 0.026,
+            "freq_hz": 252,
+            "gain": 0.34,
+            "t60_s": 0.049,
             "shape_pos": 0.29
           },
           {
-            "freq_hz": 542,
-            "gain": 0.23,
-            "t60_s": 0.024,
+            "freq_hz": 320,
+            "gain": 0.38,
+            "t60_s": 0.046,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 694,
-            "gain": 0.26,
-            "t60_s": 0.022,
+            "freq_hz": 398,
+            "gain": 0.42,
+            "t60_s": 0.043,
             "shape_pos": 0.575
           },
           {
-            "freq_hz": 864,
-            "gain": 0.29,
-            "t60_s": 0.02,
+            "freq_hz": 486,
+            "gain": 0.46,
+            "t60_s": 0.041,
             "shape_pos": 0.22
           },
           {
-            "freq_hz": 1062,
-            "gain": 0.33,
-            "t60_s": 0.019,
+            "freq_hz": 584,
+            "gain": 0.5,
+            "t60_s": 0.039,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 1750,
+            "freq_hz": 692,
             "gain": 0.54,
-            "t60_s": 0.025,
-            "shape_pos": 0.51
+            "t60_s": 0.037,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1995,
+            "freq_hz": 810,
+            "gain": 0.56,
+            "t60_s": 0.035,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 938,
+            "gain": 0.58,
+            "t60_s": 0.033,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1076,
             "gain": 0.6,
-            "t60_s": 0.024,
-            "shape_pos": 0.15
+            "t60_s": 0.032,
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 2265,
+            "freq_hz": 1205,
+            "gain": 0.62,
+            "t60_s": 0.031,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1345,
             "gain": 0.68,
+            "t60_s": 0.034,
+            "shape_pos": 0.73
+          },
+          {
+            "freq_hz": 1505,
+            "gain": 0.74,
+            "t60_s": 0.032,
+            "shape_pos": 0.37
+          },
+          {
+            "freq_hz": 1680,
+            "gain": 0.8,
+            "t60_s": 0.03,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1870,
+            "gain": 0.84,
+            "t60_s": 0.029,
+            "shape_pos": 0.66
+          },
+          {
+            "freq_hz": 2075,
+            "gain": 0.88,
+            "t60_s": 0.0275,
+            "shape_pos": 0.305
+          },
+          {
+            "freq_hz": 2295,
+            "gain": 0.92,
+            "t60_s": 0.0265,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2530,
+            "gain": 0.96,
+            "t60_s": 0.025,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2780,
+            "gain": 0.98,
+            "t60_s": 0.024,
+            "shape_pos": 0.235
+          },
+          {
+            "freq_hz": 3045,
+            "gain": 1,
             "t60_s": 0.023,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 2550,
-            "gain": 0.76,
+            "freq_hz": 3325,
+            "gain": 1.02,
             "t60_s": 0.022,
-            "shape_pos": 0.44
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 2855,
-            "gain": 0.82,
+            "freq_hz": 3620,
+            "gain": 1.04,
             "t60_s": 0.021,
-            "shape_pos": 0.085
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 3175,
-            "gain": 0.86,
-            "t60_s": 0.0195,
-            "shape_pos": 0.05
+            "freq_hz": 3930,
+            "gain": 1.06,
+            "t60_s": 0.02,
+            "shape_pos": 0.81
           },
           {
-            "freq_hz": 3520,
-            "gain": 0.88,
+            "freq_hz": 4255,
+            "gain": 1.1,
+            "t60_s": 0.019,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 4595,
+            "gain": 1.15,
             "t60_s": 0.0185,
-            "shape_pos": 0.37
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 3885,
-            "gain": 0.88,
-            "t60_s": 0.0175,
+            "freq_hz": 5010,
+            "gain": 1.45,
+            "t60_s": 0.02,
+            "shape_pos": 0.745
+          },
+          {
+            "freq_hz": 5445,
+            "gain": 1.62,
+            "t60_s": 0.019,
+            "shape_pos": 0.39
+          },
+          {
+            "freq_hz": 5905,
+            "gain": 1.82,
+            "t60_s": 0.018,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 4270,
-            "gain": 0.88,
-            "t60_s": 0.0165,
-            "shape_pos": 0.05
+            "freq_hz": 6390,
+            "gain": 2.05,
+            "t60_s": 0.017,
+            "shape_pos": 0.675
           },
           {
-            "freq_hz": 4675,
-            "gain": 0.86,
-            "t60_s": 0.0155,
-            "shape_pos": 0.305
+            "freq_hz": 6900,
+            "gain": 2.32,
+            "t60_s": 0.016,
+            "shape_pos": 0.32
           },
           {
-            "freq_hz": 5105,
-            "gain": 0.84,
+            "freq_hz": 7435,
+            "gain": 2.65,
             "t60_s": 0.015,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 5560,
-            "gain": 0.82,
+            "freq_hz": 7995,
+            "gain": 3.05,
             "t60_s": 0.0145,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 6090,
-            "gain": 0.82,
-            "t60_s": 0.0135,
-            "shape_pos": 0.235
-          },
-          {
-            "freq_hz": 6690,
-            "gain": 0.84,
-            "t60_s": 0.0125,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 7350,
-            "gain": 0.84,
-            "t60_s": 0.0115,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 8050,
-            "gain": 0.8,
-            "t60_s": 0.0105,
-            "shape_pos": 0.17
-          },
-          {
-            "freq_hz": 8770,
-            "gain": 0.74,
-            "t60_s": 0.0098,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 9460,
-            "gain": 0.66,
-            "t60_s": 0.009,
+            "freq_hz": 8570,
+            "gain": 3.5,
+            "t60_s": 0.014,
             "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 9120,
+            "gain": 3.95,
+            "t60_s": 0.0135,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 9660,
+            "gain": 4.6,
+            "t60_s": 0.013,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 10220,
+            "gain": 5.2,
+            "t60_s": 0.012,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 10790,
+            "gain": 5.8,
+            "t60_s": 0.0115,
+            "shape_pos": 0.83
+          },
+          {
+            "freq_hz": 13220,
+            "gain": 6.6,
+            "t60_s": 0.0105,
+            "shape_pos": 0.47
+          },
+          {
+            "freq_hz": 13710,
+            "gain": 6.8,
+            "t60_s": 0.01,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 14190,
+            "gain": 6.5,
+            "t60_s": 0.0095,
+            "shape_pos": 0.76
+          },
+          {
+            "freq_hz": 14640,
+            "gain": 6,
+            "t60_s": 0.009,
+            "shape_pos": 0.405
           }
         ]
       },
@@ -461,7 +563,7 @@
         "damping_scale": "0.78 + 0.70 * macros.bolt_damping",
         "inharmonicity": 0,
         "strike_position": 0.34,
-        "residual_mix": 0.24
+        "residual_mix": 0.32
       }
     },
     "bolt_exciter": {
@@ -470,202 +572,310 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": 6.4,
-        "contact_hardness": 0.965,
-        "roughness": 0.28
+        "impact_velocity_mps": 7.5,
+        "contact_hardness": 1,
+        "roughness": 0.3
       }
     },
     "bolt_body": {
       "type": "ModalBank",
       "config": {
         "material": "steel",
-        "mode_count": 31,
+        "mode_count": 49,
         "modes": [
           {
-            "freq_hz": 146,
-            "gain": 0.25,
-            "t60_s": 0.056,
+            "freq_hz": 108,
+            "gain": 0.56,
+            "t60_s": 0.115,
             "shape_pos": 0.6
           },
           {
-            "freq_hz": 190,
-            "gain": 0.3,
-            "t60_s": 0.052,
+            "freq_hz": 131,
+            "gain": 0.62,
+            "t60_s": 0.11,
             "shape_pos": 0.2
           },
           {
-            "freq_hz": 242,
-            "gain": 0.34,
-            "t60_s": 0.049,
+            "freq_hz": 158,
+            "gain": 0.58,
+            "t60_s": 0.105,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 304,
-            "gain": 0.36,
-            "t60_s": 0.046,
+            "freq_hz": 192,
+            "gain": 0.62,
+            "t60_s": 0.1,
             "shape_pos": 0.395
           },
           {
-            "freq_hz": 376,
-            "gain": 0.36,
-            "t60_s": 0.043,
+            "freq_hz": 232,
+            "gain": 0.64,
+            "t60_s": 0.095,
             "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 278,
+            "gain": 0.62,
+            "t60_s": 0.09,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 332,
+            "gain": 0.6,
+            "t60_s": 0.086,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 392,
+            "gain": 0.58,
+            "t60_s": 0.082,
+            "shape_pos": 0.79
           },
           {
             "freq_hz": 458,
-            "gain": 0.35,
-            "t60_s": 0.04,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 552,
-            "gain": 0.35,
-            "t60_s": 0.038,
-            "shape_pos": 0.195
-          },
-          {
-            "freq_hz": 660,
-            "gain": 0.36,
-            "t60_s": 0.036,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 1085,
-            "gain": 0.52,
-            "t60_s": 0.042,
+            "gain": 0.56,
+            "t60_s": 0.078,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 1245,
-            "gain": 0.58,
-            "t60_s": 0.04,
-            "shape_pos": 0.05
+            "freq_hz": 532,
+            "gain": 0.55,
+            "t60_s": 0.074,
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 1420,
+            "freq_hz": 612,
+            "gain": 0.6,
+            "t60_s": 0.072,
+            "shape_pos": 0.59
+          },
+          {
+            "freq_hz": 688,
+            "gain": 0.64,
+            "t60_s": 0.07,
+            "shape_pos": 0.19
+          },
+          {
+            "freq_hz": 768,
             "gain": 0.66,
+            "t60_s": 0.068,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 852,
+            "gain": 0.68,
+            "t60_s": 0.066,
+            "shape_pos": 0.385
+          },
+          {
+            "freq_hz": 940,
+            "gain": 0.68,
+            "t60_s": 0.064,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1032,
+            "gain": 0.68,
+            "t60_s": 0.062,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1128,
+            "gain": 0.68,
+            "t60_s": 0.06,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1215,
+            "gain": 0.7,
+            "t60_s": 0.058,
+            "shape_pos": 0.78
+          },
+          {
+            "freq_hz": 1325,
+            "gain": 0.74,
+            "t60_s": 0.054,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1465,
+            "gain": 0.78,
+            "t60_s": 0.051,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1620,
+            "gain": 0.82,
+            "t60_s": 0.048,
+            "shape_pos": 0.58
+          },
+          {
+            "freq_hz": 1790,
+            "gain": 0.86,
+            "t60_s": 0.046,
+            "shape_pos": 0.18
+          },
+          {
+            "freq_hz": 1975,
+            "gain": 0.88,
+            "t60_s": 0.044,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2175,
+            "gain": 0.9,
+            "t60_s": 0.042,
+            "shape_pos": 0.375
+          },
+          {
+            "freq_hz": 2390,
+            "gain": 0.9,
+            "t60_s": 0.04,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2620,
+            "gain": 0.9,
             "t60_s": 0.038,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 1610,
-            "gain": 0.72,
+            "freq_hz": 2865,
+            "gain": 0.9,
             "t60_s": 0.036,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 1815,
-            "gain": 0.78,
-            "t60_s": 0.0345,
-            "shape_pos": 0.05
+            "freq_hz": 3125,
+            "gain": 0.92,
+            "t60_s": 0.035,
+            "shape_pos": 0.77
           },
           {
-            "freq_hz": 2035,
-            "gain": 0.82,
+            "freq_hz": 3400,
+            "gain": 0.94,
             "t60_s": 0.033,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 2270,
-            "gain": 0.84,
-            "t60_s": 0.031,
+            "freq_hz": 3690,
+            "gain": 0.96,
+            "t60_s": 0.032,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 2515,
-            "gain": 0.84,
-            "t60_s": 0.0295,
+            "freq_hz": 3995,
+            "gain": 0.98,
+            "t60_s": 0.031,
+            "shape_pos": 0.57
+          },
+          {
+            "freq_hz": 4315,
+            "gain": 1.02,
+            "t60_s": 0.03,
+            "shape_pos": 0.17
+          },
+          {
+            "freq_hz": 4655,
+            "gain": 1.08,
+            "t60_s": 0.029,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 2775,
-            "gain": 0.84,
-            "t60_s": 0.028,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 3045,
-            "gain": 0.82,
-            "t60_s": 0.027,
-            "shape_pos": 0.78
-          },
-          {
-            "freq_hz": 3325,
-            "gain": 0.8,
-            "t60_s": 0.026,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 3615,
-            "gain": 0.78,
-            "t60_s": 0.025,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 3910,
-            "gain": 0.76,
+            "freq_hz": 5060,
+            "gain": 1.35,
             "t60_s": 0.024,
-            "shape_pos": 0.58
+            "shape_pos": 0.365
           },
           {
-            "freq_hz": 4215,
-            "gain": 0.74,
+            "freq_hz": 5480,
+            "gain": 1.5,
             "t60_s": 0.023,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 5925,
+            "gain": 1.68,
+            "t60_s": 0.022,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 6395,
+            "gain": 1.88,
+            "t60_s": 0.021,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 4530,
-            "gain": 0.72,
-            "t60_s": 0.022,
-            "shape_pos": 0.775
+            "freq_hz": 6890,
+            "gain": 2.12,
+            "t60_s": 0.02,
+            "shape_pos": 0.76
           },
           {
-            "freq_hz": 4910,
-            "gain": 0.78,
-            "t60_s": 0.0195,
-            "shape_pos": 0.375
+            "freq_hz": 7410,
+            "gain": 2.4,
+            "t60_s": 0.019,
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 5380,
-            "gain": 0.82,
+            "freq_hz": 7955,
+            "gain": 2.75,
             "t60_s": 0.018,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 5880,
-            "gain": 0.84,
-            "t60_s": 0.0165,
-            "shape_pos": 0.575
+            "freq_hz": 8520,
+            "gain": 3.15,
+            "t60_s": 0.017,
+            "shape_pos": 0.56
           },
           {
-            "freq_hz": 6410,
-            "gain": 0.84,
-            "t60_s": 0.0155,
-            "shape_pos": 0.175
+            "freq_hz": 9060,
+            "gain": 3.55,
+            "t60_s": 0.016,
+            "shape_pos": 0.16
           },
           {
-            "freq_hz": 6970,
-            "gain": 0.82,
+            "freq_hz": 9580,
+            "gain": 4.2,
             "t60_s": 0.0145,
-            "shape_pos": 0.77
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 7560,
-            "gain": 0.78,
+            "freq_hz": 10120,
+            "gain": 4.8,
             "t60_s": 0.0135,
-            "shape_pos": 0.37
+            "shape_pos": 0.355
           },
           {
-            "freq_hz": 8180,
-            "gain": 0.72,
+            "freq_hz": 10680,
+            "gain": 5.4,
             "t60_s": 0.0125,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 8820,
-            "gain": 0.64,
+            "freq_hz": 13180,
+            "gain": 6.2,
             "t60_s": 0.0115,
-            "shape_pos": 0.57
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 13660,
+            "gain": 6.4,
+            "t60_s": 0.011,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 14140,
+            "gain": 6.2,
+            "t60_s": 0.0105,
+            "shape_pos": 0.75
+          },
+          {
+            "freq_hz": 14620,
+            "gain": 5.8,
+            "t60_s": 0.01,
+            "shape_pos": 0.95
           }
         ]
       },
@@ -674,7 +884,7 @@
         "damping_scale": "0.78 + 0.70 * macros.bolt_damping",
         "inharmonicity": 0,
         "strike_position": 0.39,
-        "residual_mix": 0.28
+        "residual_mix": 0.34
       }
     },
     "buffer_exciter": {
@@ -683,127 +893,205 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": "0.05 + 4.4 * macros.buffer_twang",
-        "contact_hardness": 0.91,
-        "roughness": 0.26
+        "impact_velocity_mps": "0.05 + 5.2 * macros.buffer_twang",
+        "contact_hardness": 0.96,
+        "roughness": 0.3
       }
     },
     "buffer_spring": {
       "type": "ModalBank",
       "config": {
         "material": "steel",
-        "mode_count": 17,
+        "mode_count": 30,
         "modes": [
           {
-            "freq_hz": 192,
-            "gain": 0.3,
-            "t60_s": 0.102,
+            "freq_hz": 168,
+            "gain": 0.42,
+            "t60_s": 0.18,
             "shape_pos": 0.69
           },
           {
-            "freq_hz": 216,
-            "gain": 0.34,
-            "t60_s": 0.098,
+            "freq_hz": 187,
+            "gain": 0.48,
+            "t60_s": 0.176,
             "shape_pos": 0.38
           },
           {
-            "freq_hz": 242,
-            "gain": 0.38,
-            "t60_s": 0.094,
+            "freq_hz": 207,
+            "gain": 0.52,
+            "t60_s": 0.172,
             "shape_pos": 0.065
           },
           {
-            "freq_hz": 269,
-            "gain": 0.38,
-            "t60_s": 0.09,
+            "freq_hz": 228,
+            "gain": 0.55,
+            "t60_s": 0.168,
             "shape_pos": 0.755
           },
           {
-            "freq_hz": 298,
-            "gain": 0.36,
-            "t60_s": 0.086,
+            "freq_hz": 250,
+            "gain": 0.56,
+            "t60_s": 0.164,
             "shape_pos": 0.445
           },
           {
-            "freq_hz": 330,
-            "gain": 0.34,
-            "t60_s": 0.082,
+            "freq_hz": 273,
+            "gain": 0.55,
+            "t60_s": 0.16,
             "shape_pos": 0.135
           },
           {
-            "freq_hz": 363,
-            "gain": 0.32,
-            "t60_s": 0.079,
-            "shape_pos": 0.825
+            "freq_hz": 297,
+            "gain": 0.54,
+            "t60_s": 0.156,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 397,
-            "gain": 0.3,
-            "t60_s": 0.076,
-            "shape_pos": 0.51
+            "freq_hz": 321,
+            "gain": 0.52,
+            "t60_s": 0.152,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 424,
-            "gain": 0.28,
-            "t60_s": 0.074,
+            "freq_hz": 346,
+            "gain": 0.5,
+            "t60_s": 0.148,
             "shape_pos": 0.2
           },
           {
-            "freq_hz": 442,
-            "gain": 0.26,
-            "t60_s": 0.072,
-            "shape_pos": 0.89
+            "freq_hz": 372,
+            "gain": 0.48,
+            "t60_s": 0.145,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 835,
-            "gain": 0.36,
-            "t60_s": 0.05,
-            "shape_pos": 0.58
+            "freq_hz": 399,
+            "gain": 0.46,
+            "t60_s": 0.142,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1065,
-            "gain": 0.4,
-            "t60_s": 0.045,
-            "shape_pos": 0.27
-          },
-          {
-            "freq_hz": 1315,
-            "gain": 0.42,
-            "t60_s": 0.041,
+            "freq_hz": 426,
+            "gain": 0.45,
+            "t60_s": 0.139,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 1590,
-            "gain": 0.42,
-            "t60_s": 0.037,
-            "shape_pos": 0.645
-          },
-          {
-            "freq_hz": 1885,
-            "gain": 0.4,
-            "t60_s": 0.033,
-            "shape_pos": 0.335
-          },
-          {
-            "freq_hz": 2195,
-            "gain": 0.36,
-            "t60_s": 0.03,
+            "freq_hz": 454,
+            "gain": 0.44,
+            "t60_s": 0.136,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 2510,
-            "gain": 0.32,
-            "t60_s": 0.027,
+            "freq_hz": 483,
+            "gain": 0.42,
+            "t60_s": 0.133,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 513,
+            "gain": 0.4,
+            "t60_s": 0.13,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 544,
+            "gain": 0.38,
+            "t60_s": 0.128,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 742,
+            "gain": 0.44,
+            "t60_s": 0.118,
             "shape_pos": 0.715
+          },
+          {
+            "freq_hz": 895,
+            "gain": 0.48,
+            "t60_s": 0.112,
+            "shape_pos": 0.4
+          },
+          {
+            "freq_hz": 1060,
+            "gain": 0.52,
+            "t60_s": 0.106,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1235,
+            "gain": 0.56,
+            "t60_s": 0.1,
+            "shape_pos": 0.78
+          },
+          {
+            "freq_hz": 1425,
+            "gain": 0.58,
+            "t60_s": 0.095,
+            "shape_pos": 0.47
+          },
+          {
+            "freq_hz": 1630,
+            "gain": 0.6,
+            "t60_s": 0.09,
+            "shape_pos": 0.16
+          },
+          {
+            "freq_hz": 1850,
+            "gain": 0.6,
+            "t60_s": 0.085,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2085,
+            "gain": 0.58,
+            "t60_s": 0.08,
+            "shape_pos": 0.535
+          },
+          {
+            "freq_hz": 2335,
+            "gain": 0.56,
+            "t60_s": 0.075,
+            "shape_pos": 0.225
+          },
+          {
+            "freq_hz": 2595,
+            "gain": 0.54,
+            "t60_s": 0.071,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2865,
+            "gain": 0.52,
+            "t60_s": 0.067,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 3145,
+            "gain": 0.5,
+            "t60_s": 0.064,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 3430,
+            "gain": 0.48,
+            "t60_s": 0.061,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 3720,
+            "gain": 0.46,
+            "t60_s": 0.058,
+            "shape_pos": 0.05
           }
         ]
       },
       "params": {
         "size_scale": 1,
-        "damping_scale": "1.60 - 0.72 * macros.buffer_twang",
+        "damping_scale": "1.45 - 0.55 * macros.buffer_twang",
         "inharmonicity": 0,
         "strike_position": 0.29,
-        "residual_mix": 0.16
+        "residual_mix": 0.18
       }
     },
     "mag_exciter": {
@@ -812,178 +1100,274 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": 5.2,
-        "contact_hardness": 0.935,
-        "roughness": 0.3
+        "impact_velocity_mps": 6.2,
+        "contact_hardness": 0.99,
+        "roughness": 0.32
       }
     },
     "mag_body": {
       "type": "ModalBank",
       "config": {
         "material": "aluminum",
-        "mode_count": 27,
+        "mode_count": 43,
         "modes": [
           {
-            "freq_hz": 182,
-            "gain": 0.28,
-            "t60_s": 0.046,
+            "freq_hz": 114,
+            "gain": 0.6,
+            "t60_s": 0.094,
             "shape_pos": 0.625
           },
           {
-            "freq_hz": 232,
-            "gain": 0.36,
-            "t60_s": 0.044,
+            "freq_hz": 142,
+            "gain": 0.66,
+            "t60_s": 0.09,
             "shape_pos": 0.25
           },
           {
-            "freq_hz": 288,
-            "gain": 0.44,
-            "t60_s": 0.042,
+            "freq_hz": 176,
+            "gain": 0.72,
+            "t60_s": 0.086,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 354,
-            "gain": 0.47,
-            "t60_s": 0.04,
+            "freq_hz": 216,
+            "gain": 0.76,
+            "t60_s": 0.082,
             "shape_pos": 0.505
           },
           {
-            "freq_hz": 428,
-            "gain": 0.46,
-            "t60_s": 0.038,
+            "freq_hz": 262,
+            "gain": 0.78,
+            "t60_s": 0.078,
             "shape_pos": 0.13
           },
           {
-            "freq_hz": 512,
-            "gain": 0.45,
-            "t60_s": 0.036,
+            "freq_hz": 316,
+            "gain": 0.76,
+            "t60_s": 0.074,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 606,
-            "gain": 0.44,
-            "t60_s": 0.0345,
-            "shape_pos": 0.38
+            "freq_hz": 376,
+            "gain": 0.72,
+            "t60_s": 0.07,
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 710,
-            "gain": 0.44,
-            "t60_s": 0.033,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 826,
-            "gain": 0.45,
-            "t60_s": 0.032,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 1210,
-            "gain": 0.56,
-            "t60_s": 0.03,
-            "shape_pos": 0.26
-          },
-          {
-            "freq_hz": 1405,
-            "gain": 0.62,
-            "t60_s": 0.0285,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 1620,
+            "freq_hz": 442,
             "gain": 0.68,
+            "t60_s": 0.066,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 514,
+            "gain": 0.66,
+            "t60_s": 0.064,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 594,
+            "gain": 0.66,
+            "t60_s": 0.062,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 674,
+            "gain": 0.68,
+            "t60_s": 0.06,
+            "shape_pos": 0.885
+          },
+          {
+            "freq_hz": 758,
+            "gain": 0.7,
+            "t60_s": 0.058,
+            "shape_pos": 0.51
+          },
+          {
+            "freq_hz": 846,
+            "gain": 0.7,
+            "t60_s": 0.056,
+            "shape_pos": 0.14
+          },
+          {
+            "freq_hz": 938,
+            "gain": 0.68,
+            "t60_s": 0.054,
+            "shape_pos": 0.765
+          },
+          {
+            "freq_hz": 1034,
+            "gain": 0.68,
+            "t60_s": 0.052,
+            "shape_pos": 0.39
+          },
+          {
+            "freq_hz": 1135,
+            "gain": 0.68,
+            "t60_s": 0.05,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1255,
+            "gain": 0.7,
+            "t60_s": 0.044,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1415,
+            "gain": 0.74,
+            "t60_s": 0.042,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1590,
+            "gain": 0.78,
+            "t60_s": 0.04,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1780,
+            "gain": 0.8,
+            "t60_s": 0.038,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1985,
+            "gain": 0.82,
+            "t60_s": 0.036,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 2205,
+            "gain": 0.82,
+            "t60_s": 0.034,
+            "shape_pos": 0.77
+          },
+          {
+            "freq_hz": 2440,
+            "gain": 0.82,
+            "t60_s": 0.032,
+            "shape_pos": 0.4
+          },
+          {
+            "freq_hz": 2690,
+            "gain": 0.82,
+            "t60_s": 0.031,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 2955,
+            "gain": 0.82,
+            "t60_s": 0.03,
+            "shape_pos": 0.65
+          },
+          {
+            "freq_hz": 3235,
+            "gain": 0.84,
+            "t60_s": 0.0285,
+            "shape_pos": 0.275
+          },
+          {
+            "freq_hz": 3530,
+            "gain": 0.86,
             "t60_s": 0.027,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 1855,
-            "gain": 0.72,
+            "freq_hz": 3840,
+            "gain": 0.88,
             "t60_s": 0.026,
-            "shape_pos": 0.14
-          },
-          {
-            "freq_hz": 2105,
-            "gain": 0.74,
-            "t60_s": 0.0245,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 2370,
-            "gain": 0.74,
-            "t60_s": 0.0235,
+            "freq_hz": 4165,
+            "gain": 0.9,
+            "t60_s": 0.025,
+            "shape_pos": 0.155
+          },
+          {
+            "freq_hz": 4510,
+            "gain": 0.94,
+            "t60_s": 0.024,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 4920,
+            "gain": 1.18,
+            "t60_s": 0.02,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 2650,
-            "gain": 0.72,
-            "t60_s": 0.0225,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 2945,
-            "gain": 0.7,
-            "t60_s": 0.0215,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 3255,
-            "gain": 0.68,
-            "t60_s": 0.0205,
+            "freq_hz": 5380,
+            "gain": 1.35,
+            "t60_s": 0.019,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 3575,
-            "gain": 0.66,
-            "t60_s": 0.0195,
-            "shape_pos": 0.05
+            "freq_hz": 5870,
+            "gain": 1.55,
+            "t60_s": 0.018,
+            "shape_pos": 0.66
           },
           {
-            "freq_hz": 3905,
-            "gain": 0.64,
-            "t60_s": 0.0185,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 4235,
-            "gain": 0.62,
-            "t60_s": 0.0175,
+            "freq_hz": 6390,
+            "gain": 1.78,
+            "t60_s": 0.017,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 4660,
-            "gain": 0.72,
+            "freq_hz": 6940,
+            "gain": 2.05,
+            "t60_s": 0.016,
+            "shape_pos": 0.91
+          },
+          {
+            "freq_hz": 7520,
+            "gain": 2.38,
+            "t60_s": 0.015,
+            "shape_pos": 0.535
+          },
+          {
+            "freq_hz": 8130,
+            "gain": 2.75,
             "t60_s": 0.014,
+            "shape_pos": 0.16
+          },
+          {
+            "freq_hz": 8760,
+            "gain": 3.15,
+            "t60_s": 0.013,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 5200,
-            "gain": 0.74,
-            "t60_s": 0.013,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 5770,
-            "gain": 0.74,
+            "freq_hz": 9420,
+            "gain": 3.7,
             "t60_s": 0.012,
-            "shape_pos": 0.95
+            "shape_pos": 0.415
           },
           {
-            "freq_hz": 6360,
-            "gain": 0.7,
+            "freq_hz": 10080,
+            "gain": 4.3,
             "t60_s": 0.011,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 6980,
-            "gain": 0.64,
+            "freq_hz": 13150,
+            "gain": 4.8,
             "t60_s": 0.01,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 13720,
+            "gain": 4.6,
+            "t60_s": 0.0095,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 7640,
-            "gain": 0.56,
+            "freq_hz": 14240,
+            "gain": 4.2,
             "t60_s": 0.009,
-            "shape_pos": 0.9
+            "shape_pos": 0.92
           }
         ]
       },
@@ -992,7 +1376,7 @@
         "damping_scale": 1,
         "inharmonicity": 0,
         "strike_position": 0.36,
-        "residual_mix": 0.25
+        "residual_mix": 0.3
       }
     },
     "mech_air": {
@@ -1222,7 +1606,7 @@
     {
       "from": "receiver_body.out",
       "to": "mech_air.in",
-      "gain_db": 2
+      "gain_db": -3.5
     },
     {
       "from": "bolt_exciter.out",
@@ -1232,7 +1616,7 @@
     {
       "from": "bolt_body.out",
       "to": "mech_air.in",
-      "gain_db": 1.5
+      "gain_db": -4.5
     },
     {
       "from": "buffer_exciter.out",
@@ -1242,7 +1626,7 @@
     {
       "from": "buffer_spring.out",
       "to": "mech_air.in",
-      "gain_db": 2
+      "gain_db": 7.5
     },
     {
       "from": "mag_exciter.out",
@@ -1252,7 +1636,7 @@
     {
       "from": "mag_body.out",
       "to": "mech_air.in",
-      "gain_db": 4.5
+      "gain_db": -2.5
     },
     {
       "from": "brass_exciter.out",
