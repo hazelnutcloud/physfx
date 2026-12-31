@@ -48,35 +48,47 @@
     "emptyReloadMs": {
       "magRelease": 0,
       "magOut": 110,
+      "magOutSlideMs": 75,
       "magIn": 640,
+      "magInSlideMs": 85,
       "magSeat": 880,
       "boltRelease": 1240,
+      "boltZipMs": 35,
       "boltHome": 1282,
       "rackPull": 1240,
+      "rackPullSlideMs": 140,
+      "rackForwardZipMs": 35,
       "rackRelease": 1460,
       "complete": 1850
     },
     "tacticalReloadMs": {
       "magRelease": 0,
       "magOut": 130,
+      "magOutSlideMs": 80,
       "magIn": 720,
+      "magInSlideMs": 90,
       "magSeat": 980,
       "complete": 1620
     },
     "rackBoltMs": {
       "pullStart": 0,
+      "pullSlideStart": 20,
+      "pullSlideMs": 148,
       "railScrape": 85,
       "pullRear": 185,
+      "forwardZipMs": 35,
       "releaseForward": 275,
       "complete": 420
     },
     "boltReleaseMs": {
       "paddleSlap": 0,
+      "boltZipMs": 35,
       "boltHome": 42,
       "complete": 180
     },
     "magEjectMs": {
       "magRelease": 0,
+      "magSlideMs": 80,
       "magOut": 95,
       "complete": 340
     }

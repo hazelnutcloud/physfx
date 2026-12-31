@@ -137,8 +137,8 @@ export const FLOOR_SURFACES = [
     hardness: 0.9,
     material: "concrete",
     floorSizeScale: 0.85,
-    floorDampingScale: 1.8,
-    floorResidualMix: 0.55,
+    floorDampingScale: 3.2,
+    floorResidualMix: 0.65,
     brassBounceGain: 1.0,
   },
   {
@@ -148,8 +148,8 @@ export const FLOOR_SURFACES = [
     hardness: 0.62,
     material: "wood",
     floorSizeScale: 1.15,
-    floorDampingScale: 1.2,
-    floorResidualMix: 0.38,
+    floorDampingScale: 2.8,
+    floorResidualMix: 0.55,
     brassBounceGain: 0.82,
   },
   {
@@ -159,8 +159,8 @@ export const FLOOR_SURFACES = [
     hardness: 0.96,
     material: "steel",
     floorSizeScale: 0.65,
-    floorDampingScale: 0.9,
-    floorResidualMix: 0.46,
+    floorDampingScale: 9.5,
+    floorResidualMix: 0.72,
     brassBounceGain: 1.12,
   },
   {
@@ -171,7 +171,7 @@ export const FLOOR_SURFACES = [
     material: "concrete",
     floorSizeScale: 1.65,
     floorDampingScale: 14.0,
-    floorResidualMix: 0.72,
+    floorResidualMix: 0.78,
     brassBounceGain: 0.34,
   },
 ];
