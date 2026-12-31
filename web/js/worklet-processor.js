@@ -610,6 +610,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
   }
 
   handleTriggerDown() {
+    if (this.triggerHeld) return;
     this.triggerHeld = true;
     if (this.actionLock !== null) return;
     if (this.fireMode === "burst" && this.burstRemaining > 0) return;
@@ -1264,7 +1265,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     });
   }
 
-  executeActionCode(code, atSample) {
+  executeActionCode(code, atSample, slot) {
     switch (code) {
       case ACTION_RELOAD_MAG_OUT:
         this.magInserted = false;
@@ -1291,7 +1292,14 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         if (this.chambered) {
           this.chambered = false;
           const ejectedId = ++this.casingIdCounter;
+          if (slot) {
+            slot.fxA = 1;
+            slot.fxB = ejectedId;
+          }
           this.scheduleBrassBounces(atSample, ejectedId);
+        } else if (slot) {
+          slot.fxA = 0;
+          slot.fxB = 0;
         }
         return true;
       }
@@ -1359,11 +1367,21 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         });
         break;
       case "rackBolt":
-        this.port.postMessage({
-          type: "fxEvent",
-          kind: "rackBolt",
-          stage: slot.fxStrA,
-        });
+        if (slot.fxStrA === "rear") {
+          this.port.postMessage({
+            type: "fxEvent",
+            kind: "rackBolt",
+            stage: "rear",
+            ejectedRound: slot.fxA !== 0,
+            casingId: slot.fxA !== 0 ? slot.fxB : null,
+          });
+        } else {
+          this.port.postMessage({
+            type: "fxEvent",
+            kind: "rackBolt",
+            stage: slot.fxStrA,
+          });
+        }
         break;
       case "boltRelease":
         this.port.postMessage({
@@ -1436,7 +1454,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       }
 
       if (ev.actionCode !== ACTION_NONE) {
-        if (this.executeActionCode(ev.actionCode, ev.sample)) {
+        if (this.executeActionCode(ev.actionCode, ev.sample, ev)) {
           stateChanged = true;
         }
       }
