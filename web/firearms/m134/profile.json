@@ -1,0 +1,226 @@
+{
+  "id": "m134",
+  "name": "M134D Minigun",
+  "shortLabel": "M134 7.62",
+  "caliberLabel": "7.62×51mm NATO",
+  "actionLabel": "6-Barrel Electric Rotary · Gatling Cam",
+  "actionType": "rotary_electric",
+  "caliberMm": 7.62,
+  "projectileLengthMm": 29.0,
+  "projectileMassGrains": 147,
+  "magCapacity": 500,
+  "chamberCapacity": 0,
+  "magLabel": "500RD BELT",
+  "hasBoltLockOpen": false,
+  "hasBufferTwang": false,
+  "fireModes": ["safe", "low", "high"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "low": "2000",
+    "high": "4000"
+  },
+  "defaultFireMode": "low",
+  "defaultRpm": 2400,
+  "rpmBounds": [1500, 4000],
+  "cyclicJitterPct": 0.015,
+  "defaultBarrelLengthIn": 22.0,
+  "barrelLengthInBounds": [18.0, 26.0],
+  "barrelPresetsIn": [
+    { "value": 18.0, "label": "18.0\" COMPACT" },
+    { "value": 22.0, "label": "22.0\" M134D" },
+    { "value": 26.0, "label": "26.0\" LONG" }
+  ],
+  "baseMuzzlePressureMpa": 82.0,
+  "baffleCount": 7,
+  "rotary": {
+    "spinUpMs": 420,
+    "coastDownMs": 1150,
+    "lowRpm": 2000,
+    "highRpm": 4000,
+    "barrels": 6
+  },
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "Flash Cage", "shortLabel": "FLASH CAGE" },
+    { "id": "brake", "code": 1, "label": "Muzzle Clamp", "shortLabel": "MUZZLE CLAMP" },
+    { "id": "suppressor", "code": 2, "label": "Rotary Shroud", "shortLabel": "ROTARY SHROUD" }
+  ],
+  "ammoPresets": [
+    {
+      "id": "m80",
+      "label": "M80 147gr NATO",
+      "shortLabel": "M80 NATO",
+      "mach": 2.48,
+      "pressureScale": 1.0
+    },
+    {
+      "id": "m62_hot",
+      "label": "M62 Tracer Hot",
+      "shortLabel": "M62 HOT",
+      "mach": 2.62,
+      "pressureScale": 1.12
+    },
+    {
+      "id": "subsonic",
+      "label": "Subsonic 7.62",
+      "shortLabel": "SUBSONIC",
+      "mach": 0.88,
+      "pressureScale": 0.72
+    }
+  ],
+  "actionLabels": {
+    "rack": "SPIN TEST",
+    "boltRel": "CLUTCH",
+    "magEject": "BOX SWAP"
+  },
+  "kinematics": {
+    "hammerFallMs": 1.6,
+    "boltUnlockMs": 4.2,
+    "boltRearBottomMs": 12.5,
+    "bufferTwangDelayMs": 14.0,
+    "brassEjectDelayMs": 16.0,
+    "boltLockOpenMs": 22.0,
+    "boltLockupMs": 24.0,
+    "boltTravelM": 0.026
+  },
+  "suppressorO2": {
+    "recoveryTauS": 14.0,
+    "depleteRetain": 0.14,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.25,
+    "initialVyMinMps": 0.45,
+    "initialVyMaxMps": 0.95,
+    "gravityMps2": 9.81,
+    "minBounces": 3,
+    "maxBounces": 5
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 95,
+      "magIn": 780,
+      "magSeat": 920,
+      "boltRelease": 1240,
+      "boltHome": 1310,
+      "rackPull": 1240,
+      "rackHammerCock": 1310,
+      "rackRear": 1380,
+      "rackRelease": 1490,
+      "complete": 1760
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 95,
+      "magIn": 760,
+      "magSeat": 900,
+      "complete": 1480
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "hammerCock": 160,
+      "pullRear": 380,
+      "releaseForward": 550,
+      "complete": 1650
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 48,
+      "complete": 210
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 95,
+      "magInsertSeat": 120,
+      "complete": 320
+    }
+  },
+  "scene3d": {
+    "floorY": -0.36,
+    "recoilScale": 0.55,
+    "climbScale": 0.25,
+    "boltTravelM": 0.026,
+    "magDropM": 0.22,
+    "magRockAngleDeg": 0,
+    "barrelReciprocateM": 0,
+    "pumpTravelM": 0,
+    "casingColor": "#e6b84c",
+    "casingScale": 1.0,
+    "muzzleTipOffsetsM": {
+      "a2": 0.052,
+      "brake": 0.068,
+      "suppressor": 0.212
+    },
+    "brakeJetOffsetM": 0.042,
+    "translucentNodes": [
+      "UpperReceiver",
+      "MotorHousing",
+      "Muzzle_Suppressor_Shell"
+    ],
+    "internalNodes": [
+      "BarrelCluster",
+      "DriveMotor",
+      "BoltCarrierGroup",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles"
+    ],
+    "accentNodes": [
+      "FireSelector",
+      "AmmoChute",
+      "Magazine_M134"
+    ],
+    "opaqueNodes": [
+      "LowerReceiver",
+      "Barrel_Assembly",
+      "Muzzle_A2",
+      "Muzzle_Brake"
+    ],
+    "cameraPresets": {
+      "tac34": {
+        "pos": [0.58, 0.19, 0.78],
+        "target": [0.06, -0.02, 0.0],
+        "fov": 38
+      },
+      "side": {
+        "pos": [0.08, 0.01, 1.08],
+        "target": [0.08, -0.03, 0.0],
+        "fov": 36
+      },
+      "ejection": {
+        "pos": [0.02, 0.08, 0.44],
+        "target": [-0.04, 0.03, 0.0],
+        "fov": 38
+      },
+      "muzzle": {
+        "pos": [0.78, 0.09, 0.34],
+        "target": [0.46, 0.02, 0.0],
+        "fov": 36
+      },
+      "shooter": {
+        "pos": [-0.54, 0.14, 0.02],
+        "target": [0.46, 0.02, 0.0],
+        "fov": 44
+      }
+    }
+  },
+  "defaults": {
+    "environment": "indoor_range",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "a2",
+    "suppressorDamping": 0.76,
+    "frpIntensity": 0.72,
+    "ammoPreset": "m80",
+    "machNumber": 2.48,
+    "barrelLengthIn": 22.0,
+    "rpm": 2400,
+    "boltWeight": 0.62,
+    "boltDamping": 0.42,
+    "bufferTwang": 0.0,
+    "floorSurface": "concrete",
+    "distanceM": 0.85,
+    "rt60Scale": 1.0,
+    "micOverload": 0.45,
+    "cinematicPunch": 0.65
+  }
+}
