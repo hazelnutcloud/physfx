@@ -1,5 +1,5 @@
 //! Dedicated single-test binary enforcing **zero heap allocations** on EVERY
-//! `physfx-physics` (Phase 1 + Phase 2 + Phase 3A + Phase 3B = all 12 nodes) `DspNode::process`
+//! `physfx-physics` (Phase 1 + Phase 2 + Phase 3A + Phase 3B + Firearms = all 13 nodes) `DspNode::process`
 //! and `set_param_by_id` hot path under heavy overlapping triggers, 256-mode excitation,
 //! full 128-voice bubble pool saturation, 8-cylinder 4x oversampled waveguide piston engine with
 //! active modulation & overrun pops, substepped oversampling, and live parameter modulation.
@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use physfx_core::prelude::*;
 use physfx_physics::blasts::{
-    BallisticNWave, BallisticNWaveConfig, BallisticNWaveParams, FireballTurbulence,
-    FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast, FriedlanderBlastConfig,
-    FriedlanderBlastParams, FriedlanderMode,
+    BallisticNWave, BallisticNWaveConfig, BallisticNWaveParams, FirearmBlast, FirearmBlastConfig,
+    FirearmBlastParams, FireballTurbulence, FireballTurbulenceConfig, FireballTurbulenceParams,
+    FriedlanderBlast, FriedlanderBlastConfig, FriedlanderBlastParams, FriedlanderMode,
 };
 use physfx_physics::engines::{
     PistonEngine1D, PistonEngine1DConfig, PistonEngine1DParams, RotorBladeBank,
@@ -304,6 +304,21 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     .unwrap();
     engine.prepare(&prep_ctx("piston_v8_x4")).unwrap();
 
+    // 13. FirearmBlast (24-voice pool, 12-baffle max stack, bare/brake/suppressor + FRP + O2 purge)
+    let mut firearm = FirearmBlast::new(
+        FirearmBlastConfig {
+            caliber_mm: 5.56,
+            baffle_count: 12,
+        },
+        FirearmBlastParams {
+            muzzle_device: 2.0,
+            azimuth_deg: 170.0,
+            ..FirearmBlastParams::default()
+        },
+    )
+    .unwrap();
+    firearm.prepare(&prep_ctx("firearm_m4a1")).unwrap();
+
     // Pre-allocated audio buffers and dense event arrays (zero alloc inside guard).
     let mut buf_blast = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_exc = [0.0f32; DEFAULT_BLOCK_SIZE];
@@ -317,6 +332,34 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let mut buf_turbine = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_bubbles = [0.0f32; DEFAULT_BLOCK_SIZE];
     let mut buf_engine = [0.0f32; DEFAULT_BLOCK_SIZE];
+    let mut buf_firearm = [0.0f32; DEFAULT_BLOCK_SIZE];
+
+    let firearm_events: [BlockEvent; 6] = [
+        BlockEvent {
+            sample_offset: 0,
+            payload: EventPayload { velocity: 1.0, tag: 0 },
+        },
+        BlockEvent {
+            sample_offset: 10,
+            payload: EventPayload { velocity: 0.9, tag: 0 },
+        },
+        BlockEvent {
+            sample_offset: 20,
+            payload: EventPayload { velocity: 0.0, tag: 1 },
+        },
+        BlockEvent {
+            sample_offset: 30,
+            payload: EventPayload { velocity: 1.0, tag: 0 },
+        },
+        BlockEvent {
+            sample_offset: 40,
+            payload: EventPayload { velocity: 0.85, tag: 0 },
+        },
+        BlockEvent {
+            sample_offset: 50,
+            payload: EventPayload { velocity: 0.95, tag: 0 },
+        },
+    ];
 
     let dense_events: [BlockEvent; 12] = core::array::from_fn(|i| BlockEvent {
         sample_offset: (i * 5) % block_frames,
@@ -386,6 +429,18 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     let eng_in_id = engine.param_id("intake_mix").unwrap();
     let eng_mech_id = engine.param_id("mech_mix").unwrap();
     let eng_pop_id = engine.param_id("overrun_pops").unwrap();
+
+    let fa_barrel_id = firearm.param_id("barrel_length_m").unwrap();
+    let fa_press_id = firearm.param_id("muzzle_pressure_mpa").unwrap();
+    let fa_dev_id = firearm.param_id("muzzle_device").unwrap();
+    let fa_az_id = firearm.param_id("azimuth_deg").unwrap();
+    let fa_brk_id = firearm.param_id("brake_port_redirect").unwrap();
+    let fa_supp_id = firearm.param_id("suppressor_damping").unwrap();
+    let fa_frp_id = firearm.param_id("frp_intensity").unwrap();
+    let fa_port_id = firearm.param_id("port_pop_mix").unwrap();
+    let fa_bore_id = firearm.param_id("bore_resonance_mix").unwrap();
+    let fa_turb_id = firearm.param_id("gas_turbulence").unwrap();
+    let fa_var_id = firearm.param_id("shot_variance").unwrap();
 
     assert_zero_allocs("FriedlanderBlast (Parametric + TntYield)", || {
         for block in 0..64u64 {
@@ -488,9 +543,14 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
         },
     );
 
-    assert_zero_allocs("BallisticNWave + FireballTurbulence", || {
+    assert_zero_allocs("BallisticNWave (supersonic + subsonic) + FireballTurbulence", || {
         for block in 0..64u64 {
-            let mach = 1.5 + (block as f64) * 0.05;
+            // Exercise both subsonic passby (0.30..=1.0) and supersonic Whitham N-wave (> 1.0)
+            let mach = if block < 32 {
+                0.35 + (block as f64) * 0.02
+            } else {
+                1.5 + ((block - 32) as f64) * 0.08
+            };
             let miss = 0.5 + ((block % 10) as f64) * 0.2;
             let temp = -20.0 + (block as f64) * 1.0;
             nwave.set_param_by_id(nwave_mach_id, mach).unwrap();
@@ -801,6 +861,43 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
         },
     );
 
+    assert_zero_allocs(
+        "FirearmBlast (24-voice pool, Bare/Brake/Suppressor, FRP O2 reset, live modulation)",
+        || {
+            for block in 0..64u64 {
+                let dev = (block % 3) as f64;
+                let barrel = 0.20 + 0.015 * ((block % 24) as f64);
+                let az = -180.0 + 5.5 * (block as f64);
+                firearm.set_param_by_id(fa_dev_id, dev).unwrap();
+                firearm.set_param_by_id(fa_barrel_id, barrel).unwrap();
+                firearm
+                    .set_param_by_id(fa_press_id, 45.0 + 1.2 * (block as f64))
+                    .unwrap();
+                firearm.set_param_by_id(fa_az_id, az).unwrap();
+                firearm.set_param_by_id(fa_brk_id, 0.75).unwrap();
+                firearm.set_param_by_id(fa_supp_id, 0.82).unwrap();
+                firearm.set_param_by_id(fa_frp_id, 0.85).unwrap();
+                firearm.set_param_by_id(fa_port_id, 0.65).unwrap();
+                firearm.set_param_by_id(fa_bore_id, 0.80).unwrap();
+                firearm.set_param_by_id(fa_turb_id, 1.1).unwrap();
+                firearm.set_param_by_id(fa_var_id, 0.08).unwrap();
+
+                let mut out_slices = [AudioSliceMut::Mono(&mut buf_firearm)];
+                let mut ctx = ProcessContext {
+                    sample_rate: sr,
+                    block_frames,
+                    sample_cursor: block * (block_frames as u64),
+                    audio_in: &[],
+                    audio_out: &mut out_slices,
+                    control_in: &[],
+                    control_out: &mut [],
+                    events: &firearm_events,
+                };
+                firearm.process(&mut ctx).unwrap();
+            }
+        },
+    );
+
     // Verify outputs actually produced real finite physical audio during hot-path runs.
     assert!(validate_block_finite(&buf_blast).is_ok());
     assert!(validate_block_finite(&buf_exc).is_ok());
@@ -814,6 +911,7 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     assert!(validate_block_finite(&buf_turbine).is_ok());
     assert!(validate_block_finite(&buf_bubbles).is_ok());
     assert!(validate_block_finite(&buf_engine).is_ok());
+    assert!(validate_block_finite(&buf_firearm).is_ok());
     assert!(buf_modal.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_fireball.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_whoosh.iter().any(|&s| s.abs() > 1.0e-3));
@@ -822,4 +920,5 @@ fn all_physics_nodes_perform_zero_hot_path_allocations() {
     assert!(buf_turbine.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_bubbles.iter().any(|&s| s.abs() > 1.0e-3));
     assert!(buf_engine.iter().any(|&s| s.abs() > 1.0e-3));
+    assert!(buf_firearm.iter().any(|&s| s.abs() > 1.0e-3));
 }

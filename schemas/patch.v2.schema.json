@@ -651,13 +651,13 @@
             },
             "mach_number": {
               "default": 2.5,
-              "description": "Supersonic projectile Mach number (must be > 1.0 for Mach-cone shock).",
+              "description": "Projectile Mach number (> 1.0 emits supersonic Mach-cone Whitham N-wave shock + wake; <= 1.0 emits zero shock with subsonic Doppler passby whiz).",
               "maximum": 10.0,
-              "minimum": 1.01,
+              "minimum": 0.3,
               "oneOf": [
                 {
                   "maximum": 10.0,
-                  "minimum": 1.01,
+                  "minimum": 0.3,
                   "type": "number"
                 },
                 {
@@ -1247,6 +1247,269 @@
       ],
       "summary": "Oversampled spark-gap plasma breakdown impulse train, band-limited air-snap pops, ionized hiss, and nonlinear transformer hum in calibrated Pascals.",
       "title": "ElectricArc",
+      "type": "object"
+    },
+    "FirearmBlast": {
+      "$defs": {
+        "ExprString": {
+          "description": "Deterministic macro expression string referencing macros.<name> and pure libm functions.",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "category": "blasts_ballistics",
+      "description": "First-principles firearm muzzle blast synthesizer modeling precursor shock, geometry-derived uncorking blast, cooling quarter-wave barrel resonance, bare/brake/suppressor baffle physics with stateful O2 First-Round Pop, and ejection-port blowback in calibrated Pascals.",
+      "ports": [
+        {
+          "direction": "Input",
+          "domain": "Event",
+          "name": "trigger",
+          "port_type": "EventTrigger"
+        },
+        {
+          "direction": "Output",
+          "domain": "PressurePa",
+          "name": "out",
+          "port_type": "AudioMono"
+        }
+      ],
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "description": "Init-time bore caliber and suppressor baffle stack configuration for FirearmBlast.",
+          "properties": {
+            "baffle_count": {
+              "default": 7,
+              "description": "Number of coupled suppressor expansion-chamber baffle stages (1..=12).",
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "caliber_mm": {
+              "default": 5.56,
+              "description": "Bore diameter (caliber) in millimeters (2.0..=50.0).",
+              "maximum": 50.0,
+              "minimum": 2.0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": false,
+          "description": "Continuous modulatable runtime parameters (literal number or macro ExprString).",
+          "properties": {
+            "azimuth_deg": {
+              "default": 0.0,
+              "description": "Observer azimuth off muzzle axis (0 deg = downrange on-axis, 90 deg = side bystander, 170 deg = shooter ear).",
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "oneOf": [
+                {
+                  "maximum": 180.0,
+                  "minimum": -180.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "deg"
+            },
+            "barrel_length_m": {
+              "default": 0.368,
+              "description": "Barrel length scaling uncorking pressure, positive phase duration, precursor separation, and cooling quarter-wave bore resonance pitch.",
+              "maximum": 1.5,
+              "minimum": 0.08,
+              "oneOf": [
+                {
+                  "maximum": 1.5,
+                  "minimum": 0.08,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "m"
+            },
+            "bore_resonance_mix": {
+              "default": 0.65,
+              "description": "Cooling hot-gas quarter-wave barrel tube resonator blend f_n(t) = (2n-1)*c_gas(t)/(4*L).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "brake_port_redirect": {
+              "default": 0.65,
+              "description": "Muzzle brake lateral/rearward concussion lobe redirect (+/-90-125 deg) and high-frequency port-shear bark intensity.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "frp_intensity": {
+              "default": 0.75,
+              "description": "Cold-bore First-Round Pop intensity coupled to stateful internal suppressor O2 fraction (tag == 1 event resets O2 to 1.0).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "gas_turbulence": {
+              "default": 0.85,
+              "description": "Underexpanded supersonic propellant jet turbulence broadband bark and pressure body level.",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "muzzle_device": {
+              "default": 0.0,
+              "description": "Discrete rounded muzzle attachment selector (0 = Bare/A2 Flash Hider, 1 = Muzzle Brake, 2 = Suppressor).",
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 2.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "mode"
+            },
+            "muzzle_pressure_mpa": {
+              "default": 68.0,
+              "description": "Baseline uncorking muzzle gas pressure driving Friedlander shock overpressure, jet velocity, and hot-gas sound speed.",
+              "maximum": 180.0,
+              "minimum": 10.0,
+              "oneOf": [
+                {
+                  "maximum": 180.0,
+                  "minimum": 10.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "MPa"
+            },
+            "port_pop_mix": {
+              "default": 0.55,
+              "description": "Semi-auto suppressed ejection-port backpressure blowback pop (~2 ms post-ignition, radiating toward rear shooter azimuth).",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "shot_variance": {
+              "default": 0.06,
+              "description": "Deterministic per-shot stochastic micro-variation depth on pressure, duration, timing, and jet timbre via NodeRng.",
+              "maximum": 0.25,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 0.25,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            },
+            "suppressor_damping": {
+              "default": 0.78,
+              "description": "Multi-stage suppressor baffle shock attenuation (~22-34 dB), rise broadening, stretched gas bleed, and baffle-can micro-ping.",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "oneOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "$ref": "#/$defs/ExprString",
+                  "type": "string"
+                }
+              ],
+              "unit": "ratio"
+            }
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "FirearmBlast"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "summary": "First-principles firearm muzzle blast synthesizer modeling precursor shock, geometry-derived uncorking blast, cooling quarter-wave barrel resonance, bare/brake/suppressor baffle physics with stateful O2 First-Round Pop, and ejection-port blowback in calibrated Pascals.",
+      "title": "FirearmBlast",
       "type": "object"
     },
     "FireballTurbulence": {

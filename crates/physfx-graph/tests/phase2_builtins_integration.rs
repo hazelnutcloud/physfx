@@ -27,10 +27,11 @@ const PHASE2_NODES: [&str; 8] = [
     "SpatialPanner",
 ];
 
-const ALL_BUILTIN_NODES: [&str; 22] = [
+const ALL_BUILTIN_NODES: [&str; 23] = [
     "FriedlanderBlast",
     "BallisticNWave",
     "FireballTurbulence",
+    "FirearmBlast",
     "ModalBank",
     "ContactExciter",
     "CoupledFrictionModal",
@@ -630,12 +631,12 @@ fn physical_arrival_delay_query_handles_absent_multiple_delay_mode_and_jitter() 
 #[test]
 fn all_builtin_nodes_registered_and_phase2_schemas_complete() {
     let reg = default_registry();
-    assert_eq!(reg.len(), 22);
+    assert_eq!(reg.len(), 23);
 
-    // all_node_descriptors() returns all 22 descriptors deterministically.
+    // all_node_descriptors() returns all 23 descriptors deterministically.
     let desc_a = all_node_descriptors();
     let desc_b = all_node_descriptors();
-    assert_eq!(desc_a.len(), 22);
+    assert_eq!(desc_a.len(), 23);
     let names_a: Vec<&str> = desc_a.iter().map(|d| d.type_name).collect();
     let names_b: Vec<&str> = desc_b.iter().map(|d| d.type_name).collect();
     assert_eq!(names_a, names_b);
@@ -775,14 +776,14 @@ fn all_builtin_nodes_registered_and_phase2_schemas_complete() {
         "boolean"
     );
 
-    // Combined schemas cover all 22 nodes.
+    // Combined schemas cover all 23 nodes.
     let all_nodes = all_nodes_json_schema(&reg);
-    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 22);
-    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 22);
-    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 23);
+    assert_eq!(all_nodes["nodes"].as_object().unwrap().len(), 23);
+    assert_eq!(all_nodes["oneOf"].as_array().unwrap().len(), 23);
+    assert_eq!(all_nodes["$defs"].as_object().unwrap().len(), 24);
 
     let bundle = full_schema_bundle(&reg);
-    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 22);
+    assert_eq!(bundle["nodes"].as_object().unwrap().len(), 23);
 
     // Verify every single registered node (all 22) instantiates cleanly with defaults and exposes
     // a matching runtime `param_id` + `set_param_by_id` for every declared `ParamSpecMeta`.

@@ -1,7 +1,7 @@
-//! Built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B DSP node factories wired into [`crate::default_registry`].
+//! Built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B + Firearms DSP node factories wired into [`crate::default_registry`].
 //!
-//! Registers all 22 built-in nodes:
-//! - Physics (12): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`,
+//! Registers all 23 built-in nodes:
+//! - Physics (13): `FriedlanderBlast`, `BallisticNWave`, `FireballTurbulence`, `FirearmBlast`,
 //!   `ModalBank`, `ContactExciter`, `CoupledFrictionModal`,
 //!   `AeolianWhoosh`, `ElectricArc`, `MinnaertBubbleStream`,
 //!   `RotorBladeBank`, `TurbineSpool`, `PistonEngine1D`
@@ -45,10 +45,12 @@ use physfx_fx::utility::{
 };
 use physfx_physics::blasts::{
     BALLISTIC_NWAVE_DESCRIPTOR, BALLISTIC_NWAVE_PARAMS, BallisticNWave, BallisticNWaveConfig,
-    BallisticNWaveParams, FIREBALL_TURBULENCE_DESCRIPTOR, FIREBALL_TURBULENCE_PARAMS,
-    FRIEDLANDER_BLAST_DESCRIPTOR, FRIEDLANDER_BLAST_PARAMS, FireballTurbulence,
-    FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast, FriedlanderBlastConfig,
-    FriedlanderBlastParams, MAX_TURBULENCE_BANDS, MIN_TURBULENCE_BANDS,
+    BallisticNWaveParams, FIREARM_BLAST_DESCRIPTOR, FIREARM_BLAST_PARAMS,
+    FIREBALL_TURBULENCE_DESCRIPTOR, FIREBALL_TURBULENCE_PARAMS, FRIEDLANDER_BLAST_DESCRIPTOR,
+    FRIEDLANDER_BLAST_PARAMS, FirearmBlast, FirearmBlastConfig, FirearmBlastParams,
+    FireballTurbulence, FireballTurbulenceConfig, FireballTurbulenceParams, FriedlanderBlast,
+    FriedlanderBlastConfig, FriedlanderBlastParams, MAX_BAFFLE_COUNT, MAX_CALIBER_MM,
+    MAX_TURBULENCE_BANDS, MIN_BAFFLE_COUNT, MIN_CALIBER_MM, MIN_TURBULENCE_BANDS,
 };
 use physfx_physics::engines::{
     MAX_CYLINDERS, MAX_DISPLACEMENT_CC, MAX_FAN_BLADES, MAX_HEADER_LENGTH_M, MAX_MUFFLER_CHAMBERS,
@@ -121,12 +123,13 @@ pub fn register_phase3b_builtins(registry: &mut NodeRegistry) {
     registry.register(PistonEngine1DFactory);
 }
 
-/// Registers all 22 built-in Phase 1 + Phase 2 + Phase 3A + Phase 3B DSP nodes into `registry`.
+/// Registers all 23 built-in DSP nodes into `registry`.
 pub fn register_all_builtins(registry: &mut NodeRegistry) {
     register_phase1_builtins(registry);
     register_phase2_builtins(registry);
     register_phase3a_builtins(registry);
     register_phase3b_builtins(registry);
+    registry.register(FirearmBlastFactory);
 }
 
 // ============================================================================
@@ -3455,6 +3458,125 @@ impl NodeFactory for PistonEngine1DFactory {
         };
         let node =
             PistonEngine1D::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
+        Ok(Box::new(node))
+    }
+}
+
+// ============================================================================
+// 23. FirearmBlast
+// ============================================================================
+
+static FIREARM_BLAST_PARAM_SPECS: OnceLock<Vec<ParamSpecMeta>> = OnceLock::new();
+const FIREARM_BLAST_CONFIG_KEYS: &[&str] = &["caliber_mm", "baffle_count"];
+
+/// Built-in factory for [`FirearmBlast`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FirearmBlastFactory;
+
+impl FirearmBlastFactory {
+    fn params_slice() -> &'static [ParamSpecMeta] {
+        physics_params_spec(&FIREARM_BLAST_PARAM_SPECS, &FIREARM_BLAST_PARAMS)
+    }
+
+    fn parse_config(
+        node_id: Option<&str>,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<FirearmBlastConfig, GraphError> {
+        let node_type = FIREARM_BLAST_DESCRIPTOR.type_name;
+        check_allowed_config_keys(
+            node_type,
+            node_id,
+            config,
+            FIREARM_BLAST_CONFIG_KEYS,
+            Self::params_slice(),
+        )?;
+        check_f64_range_field(
+            node_type,
+            node_id,
+            config,
+            "caliber_mm",
+            MIN_CALIBER_MM,
+            MAX_CALIBER_MM,
+        )?;
+        check_u64_range_field(
+            node_type,
+            node_id,
+            config,
+            "baffle_count",
+            MIN_BAFFLE_COUNT as u64,
+            MAX_BAFFLE_COUNT as u64,
+            Some("7"),
+        )?;
+        let cfg: FirearmBlastConfig = deserialize_typed_config(node_type, node_id, config)?;
+        cfg.validate()
+            .map_err(|e| map_dsp_ctor_error(node_type, node_id, e))?;
+        Ok(cfg)
+    }
+}
+
+impl NodeFactory for FirearmBlastFactory {
+    fn schema_info(&self) -> NodeSchemaInfo {
+        NodeSchemaInfo {
+            descriptor: &FIREARM_BLAST_DESCRIPTOR,
+            config_schema: json!({
+                "type": "object",
+                "description": "Init-time bore caliber and suppressor baffle stack configuration for FirearmBlast.",
+                "additionalProperties": false,
+                "properties": {
+                    "caliber_mm": {
+                        "type": "number",
+                        "minimum": MIN_CALIBER_MM,
+                        "maximum": MAX_CALIBER_MM,
+                        "default": 5.56,
+                        "description": "Bore diameter (caliber) in millimeters (2.0..=50.0)."
+                    },
+                    "baffle_count": {
+                        "type": "integer",
+                        "minimum": MIN_BAFFLE_COUNT,
+                        "maximum": MAX_BAFFLE_COUNT,
+                        "default": 7,
+                        "description": "Number of coupled suppressor expansion-chamber baffle stages (1..=12)."
+                    }
+                }
+            }),
+            params: Self::params_slice(),
+        }
+    }
+
+    fn validate_config(
+        &self,
+        node_id: &str,
+        config: &BTreeMap<String, Value>,
+    ) -> Result<(), GraphError> {
+        Self::parse_config(Some(node_id), config)?;
+        Ok(())
+    }
+
+    fn instantiate(
+        &self,
+        config: &BTreeMap<String, Value>,
+        resolved_params: &BTreeMap<String, f64>,
+    ) -> Result<Box<dyn DspNode>, GraphError> {
+        let node_type = FIREARM_BLAST_DESCRIPTOR.type_name;
+        let cfg = Self::parse_config(None, config)?;
+        let metas = Self::params_slice();
+        check_unknown_params(node_type, resolved_params, metas, FIREARM_BLAST_CONFIG_KEYS)?;
+
+        let params = FirearmBlastParams {
+            barrel_length_m: resolve_param_value(node_type, resolved_params, &metas[0])?,
+            muzzle_pressure_mpa: resolve_param_value(node_type, resolved_params, &metas[1])?,
+            muzzle_device: resolve_param_value(node_type, resolved_params, &metas[2])?,
+            azimuth_deg: resolve_param_value(node_type, resolved_params, &metas[3])?,
+            brake_port_redirect: resolve_param_value(node_type, resolved_params, &metas[4])?,
+            suppressor_damping: resolve_param_value(node_type, resolved_params, &metas[5])?,
+            frp_intensity: resolve_param_value(node_type, resolved_params, &metas[6])?,
+            port_pop_mix: resolve_param_value(node_type, resolved_params, &metas[7])?,
+            bore_resonance_mix: resolve_param_value(node_type, resolved_params, &metas[8])?,
+            gas_turbulence: resolve_param_value(node_type, resolved_params, &metas[9])?,
+            shot_variance: resolve_param_value(node_type, resolved_params, &metas[10])?,
+        };
+        let node =
+            FirearmBlast::new(cfg, params).map_err(|e| map_dsp_ctor_error(node_type, None, e))?;
         Ok(Box::new(node))
     }
 }

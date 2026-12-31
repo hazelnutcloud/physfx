@@ -381,7 +381,7 @@ async fn mcp_server_lists_and_executes_all_8_tools_with_sandbox_images_and_progr
         .expect("schema list");
     assert_eq!(schema_list.is_error, Some(false));
     let nodes = parse_tool_json(&schema_list);
-    assert_eq!(nodes.as_array().unwrap().len(), 22);
+    assert_eq!(nodes.as_array().unwrap().len(), 23);
 
     let schema_node = client
         .call_tool(
