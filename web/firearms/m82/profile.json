@@ -1,0 +1,208 @@
+{
+  "id": "m82",
+  "name": "Barrett M82A1 .50 BMG",
+  "shortLabel": "M82 .50",
+  "caliberLabel": ".50 BMG (12.7×99mm)",
+  "actionLabel": "Short Recoil · Dual-Baffle Tank Brake",
+  "actionType": "short_recoil_heavy",
+  "caliberMm": 12.7,
+  "projectileLengthMm": 58.0,
+  "projectileMassGrains": 660,
+  "magCapacity": 10,
+  "chamberCapacity": 1,
+  "magLabel": "10RD .50 BOX",
+  "hasBoltLockOpen": true,
+  "hasBufferTwang": false,
+  "fireModes": ["safe", "semi"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "semi": "SEMI"
+  },
+  "defaultFireMode": "semi",
+  "burstCount": 1,
+  "defaultRpm": 180,
+  "rpmBounds": [90, 260],
+  "cyclicJitterPct": 0.03,
+  "defaultBarrelLengthIn": 29.0,
+  "barrelLengthInBounds": [20.0, 32.0],
+  "barrelPresetsIn": [
+    { "value": 20.0, "label": "20.0\" CQB" },
+    { "value": 29.0, "label": "29.0\" M82A1" },
+    { "value": 32.0, "label": "32.0\" LR" }
+  ],
+  "baseMuzzlePressureMpa": 138.0,
+  "baffleCount": 9,
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "Bare Crown", "shortLabel": "BARE" },
+    { "id": "brake", "code": 1, "label": "Arrowhead Tank Brake", "shortLabel": "TANK BRAKE" },
+    { "id": "suppressor", "code": 2, "label": "QDL .50 Suppressor", "shortLabel": "QDL .50" }
+  ],
+  "ammoPresets": [
+    { "id": "m33", "label": "M33 660gr Ball", "shortLabel": "M33 BALL", "mach": 2.55, "pressureScale": 1.0 },
+    { "id": "mk211", "label": "Mk211 Raufoss Hot", "shortLabel": "MK211 HOT", "mach": 2.75, "pressureScale": 1.18 },
+    { "id": "subsonic", "label": "Subsonic 750gr", "shortLabel": "SUB 750GR", "mach": 0.88, "pressureScale": 0.65 }
+  ],
+  "actionLabels": {
+    "rack": "RACK BOLT",
+    "boltRel": "BOLT REL",
+    "magEject": "MAG EJECT"
+  },
+  "kinematics": {
+    "hammerFallMs": 3.0,
+    "boltUnlockMs": 16.0,
+    "boltRearBottomMs": 66.0,
+    "bufferTwangDelayMs": 68.0,
+    "brassEjectDelayMs": 74.0,
+    "boltLockOpenMs": 96.0,
+    "boltLockupMs": 130.0,
+    "boltTravelM": 0.145,
+    "barrelReciprocateM": 0.026
+  },
+  "suppressorO2": {
+    "recoveryTauS": 15.0,
+    "depleteRetain": 0.12,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.15,
+    "initialVyMinMps": 0.85,
+    "initialVyMaxMps": 1.25,
+    "gravityMps2": 9.81,
+    "minBounces": 3,
+    "maxBounces": 5
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 76,
+      "magIn": 780,
+      "magSeat": 885,
+      "boltRelease": 1340,
+      "boltHome": 1392,
+      "rackPull": 1340,
+      "rackHammerCock": 1435,
+      "rackRear": 1505,
+      "rackRelease": 1700,
+      "complete": 2080
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 76,
+      "magIn": 820,
+      "magSeat": 925,
+      "complete": 1580
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "hammerCock": 95,
+      "pullRear": 165,
+      "releaseForward": 360,
+      "complete": 520
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 52,
+      "complete": 230
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 76,
+      "magInsertSeat": 105,
+      "complete": 320
+    }
+  },
+  "scene3d": {
+    "floorY": -0.38,
+    "recoilScale": 2.0,
+    "climbScale": 1.4,
+    "boltTravelM": 0.145,
+    "barrelReciprocateM": 0.026,
+    "magDropM": 0.26,
+    "magRockAngleDeg": 5,
+    "casingColor": "#e6b84c",
+    "casingScale": 1.0,
+    "muzzleTipOffsetsM": {
+      "a2": 0.044,
+      "brake": 0.124,
+      "suppressor": 0.326
+    },
+    "brakeJetOffsetM": -0.052,
+    "selectorAngles": {
+      "safe": 0.0,
+      "semi": 1.5708
+    },
+    "translucentNodes": [
+      "UpperReceiver",
+      "Muzzle_Suppressor_Shell"
+    ],
+    "internalNodes": [
+      "Barrel_Assembly",
+      "BoltCarrierGroup",
+      "BufferSpring",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles",
+      "ChamberRound_50BMG"
+    ],
+    "accentNodes": [
+      "ChargingHandle",
+      "FireSelector",
+      "BoltCatch",
+      "Magazine_M82"
+    ],
+    "opaqueNodes": [
+      "LowerReceiver",
+      "PistolGrip",
+      "Bipod_M82",
+      "Optic_Scope",
+      "Muzzle_A2",
+      "Muzzle_Brake"
+    ],
+    "cameraPresets": {
+      "tac34": {
+        "pos": [0.98, 0.28, 1.38],
+        "target": [0.22, -0.02, 0.0],
+        "fov": 36
+      },
+      "side": {
+        "pos": [0.25, 0.02, 1.68],
+        "target": [0.25, -0.03, 0.0],
+        "fov": 34
+      },
+      "ejection": {
+        "pos": [0.06, 0.10, 0.56],
+        "target": [0.02, 0.02, 0.0],
+        "fov": 35
+      },
+      "muzzle": {
+        "pos": [1.14, 0.11, 0.44],
+        "target": [0.91, 0.032, 0.0],
+        "fov": 35
+      },
+      "shooter": {
+        "pos": [-0.50, 0.126, 0.002],
+        "target": [0.85, 0.126, 0.0],
+        "fov": 40
+      }
+    }
+  },
+  "defaults": {
+    "environment": "open_valley",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "brake",
+    "suppressorDamping": 0.78,
+    "frpIntensity": 0.78,
+    "ammoPreset": "m33",
+    "machNumber": 2.55,
+    "barrelLengthIn": 29.0,
+    "rpm": 180,
+    "boltWeight": 0.72,
+    "boltDamping": 0.48,
+    "bufferTwang": 0.0,
+    "floorSurface": "concrete",
+    "distanceM": 0.75,
+    "rt60Scale": 1.0,
+    "micOverload": 0.55,
+    "cinematicPunch": 0.72
+  }
+}
