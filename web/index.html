@@ -2,218 +2,425 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>physfx — Procedural Physics Audio Engine (WebAssembly Live Console)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d11" />
+  <title>physfx // BALLISTICS — Real-Time Procedural Firearms Simulator</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Status & Transport Header -->
-    <header class="topbar">
+    <!-- Top Tactical Strip -->
+    <header class="topbar" role="banner">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"></div>
-        <div>
-          <h1>physfx <span class="badge-wasm">WASM · AudioWorklet</span></h1>
-          <p class="subtitle">Deterministic Procedural Physics Audio Engine · Real-Time C-ABI Runtime</p>
+        <div class="brand-reticle" aria-hidden="true">
+          <span class="brand-dot"></span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">physfx <span class="brand-slash">//</span> <span class="brand-sub">BALLISTICS</span></span>
+          <span class="engine-pill" title="Rust/WASM AudioWorklet Runtime Status">
+            <span id="engine-status-dot" class="status-dot status-standby"></span>
+            <span id="engine-status-text">STANDBY</span>
+          </span>
         </div>
       </div>
 
-      <div class="telemetry-strip" aria-label="Live DSP Telemetry">
-        <div class="metric">
-          <span class="metric-label">ENGINE</span>
-          <span id="status-engine" class="metric-value status-idle">STANDBY</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">SAMPLE RATE</span>
-          <span id="metric-sr" class="metric-value">—</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">PDC LATENCY</span>
-          <span id="metric-pdc" class="metric-value">—</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">AUDIO CPU</span>
-          <span id="metric-cpu" class="metric-value">—</span>
-        </div>
-        <div class="metric">
-          <span class="metric-label">PITCH / ARRIVAL</span>
-          <span id="metric-phys" class="metric-value">—</span>
-        </div>
-      </div>
+      <!-- Data-driven Weapon Selector Bar -->
+      <nav id="weapon-selector" class="weapon-selector" aria-label="Firearm Selector">
+        <button class="weapon-pill active" data-weapon="m4a1" type="button">
+          <span class="weapon-dot"></span>M4A1 5.56
+        </button>
+      </nav>
 
-      <div class="header-actions">
-        <button id="btn-power" class="btn btn-primary">Start Audio Engine</button>
-        <div class="gain-control" title="Master Monitoring Gain (0..300%, soft-limited)">
-          <label for="master-gain">VOL</label>
-          <input id="master-gain" type="range" min="0" max="3.0" step="0.02" value="1.0" />
-          <button id="btn-mute" class="btn btn-icon" title="Mute / Unmute (M)">M</button>
+      <!-- Master Gain, Mute, Tune Toggle -->
+      <div class="topbar-controls">
+        <div class="gain-group" title="Master Monitoring Gain">
+          <label class="gain-label" for="master-gain">VOL</label>
+          <input id="master-gain" class="gain-slider" type="range" min="0" max="2.0" step="0.02" value="1.0" aria-label="Master Volume" />
+          <span id="master-gain-val" class="gain-val">100%</span>
+          <button id="btn-mute" class="icon-btn" type="button" title="Mute / Unmute [M]" aria-pressed="false">
+            <span class="btn-text">M</span>
+          </button>
         </div>
+
+        <button id="btn-tune" class="tune-toggle-btn" type="button" aria-expanded="false" aria-controls="tune-drawer" title="Toggle Ballistic Tuning Drawer [T]">
+          <span class="tune-icon" aria-hidden="true">⊞</span>
+          <span>TUNE</span>
+          <span id="tune-stem-badge" class="stem-mini-badge hidden">STEM</span>
+          <kbd class="kbd-mini">T</kbd>
+        </button>
       </div>
     </header>
 
-    <!-- Main 3-Column Console Layout -->
-    <main class="workspace">
-      <!-- Left Sidebar: Preset Library -->
-      <aside class="panel sidebar">
-        <div class="panel-header">
-          <h2>Presets</h2>
-          <span id="preset-count" class="pill">14</span>
-        </div>
-        <div id="preset-list" class="preset-list" role="listbox" aria-label="Physics Audio Presets">
-          <div class="loading-note">Loading presets…</div>
-        </div>
-      </aside>
+    <!-- Full-Bleed 3D Cockpit Stage + Non-Blocking HUD Overlays -->
+    <main id="cockpit-stage" class="cockpit-stage">
+      <canvas id="scene-canvas" class="scene-canvas" aria-label="3D Interactive M4A1 Tactical CAD Hologram"></canvas>
 
-      <!-- Center Column: Visualizer, Transport, Triggers & Live RTPC Controls -->
-      <section class="center-col">
-        <!-- Visualizer + Stereo Meter -->
-        <div class="panel viz-panel">
-          <div class="panel-header">
-            <div class="preset-title-group">
-              <h2 id="active-preset-name">Select a Preset</h2>
-              <span id="active-preset-badge" class="pill">—</span>
-              <span id="stem-domain-badge" class="pill pill-dim">Line dBFS</span>
-            </div>
-            <div class="stem-bar" id="stem-selector" aria-label="Multi-Stem Audition"></div>
-          </div>
+      <!-- Subtle Military Optic Corner Brackets & Reticle Framing -->
+      <div class="optic-frame" aria-hidden="true">
+        <span class="bracket bracket-tl"></span>
+        <span class="bracket bracket-tr"></span>
+        <span class="bracket bracket-bl"></span>
+        <span class="bracket bracket-br"></span>
+        <span class="optic-tick optic-tick-top"></span>
+        <span class="optic-tick optic-tick-bottom"></span>
+        <span class="optic-tick optic-tick-left"></span>
+        <span class="optic-tick optic-tick-right"></span>
+      </div>
 
-          <div class="viz-body">
-            <div class="canvas-wrap">
-              <canvas id="viz-canvas" width="960" height="320"></canvas>
-              <div class="freq-labels" aria-hidden="true">
-                <span>Nyq</span>
-                <span>10k</span>
-                <span>4k</span>
-                <span>1k</span>
-                <span>500</span>
-                <span>100</span>
-                <span>20Hz</span>
-              </div>
-              <div id="overlay-cta" class="viz-overlay">
-                <button id="btn-overlay-start" class="btn btn-primary btn-lg">
-                  ▶ Click to Start Live WebAssembly Audio
-                </button>
-                <p>Runs all 22 Rust DSP &amp; physics kernels at audio rate inside an AudioWorklet</p>
-              </div>
-            </div>
+      <!-- HUD Top-Left: Weapon Spec & Ballistic Telemetry -->
+      <section class="hud-panel hud-top-left" aria-label="Weapon Specification and Ballistic Telemetry">
+        <div class="hud-kicker">FIREARM SPEC // ZERO-SAMPLE PHYSICS</div>
+        <div id="hud-weapon-title" class="hud-weapon-title">M4A1 CARBINE</div>
+        <div id="hud-weapon-spec" class="hud-weapon-spec">5.56×45mm NATO · 14.5" · M855</div>
 
-            <div class="meters" aria-label="Stereo Level Meters">
-              <div class="meter-col">
-                <div class="meter-track">
-                  <div id="meter-rms-l" class="meter-rms"></div>
-                  <div id="meter-peak-l" class="meter-peak"></div>
-                </div>
-                <span class="meter-ch">L</span>
-              </div>
-              <div class="meter-col">
-                <div class="meter-track">
-                  <div id="meter-rms-r" class="meter-rms"></div>
-                  <div id="meter-peak-r" class="meter-peak"></div>
-                </div>
-                <span class="meter-ch">R</span>
-              </div>
-              <div id="meter-db-readout" class="meter-db">-∞ dB</div>
-            </div>
-          </div>
-
-          <p id="active-preset-desc" class="preset-desc"></p>
+        <div class="hud-mode-badges">
+          <span id="hud-badge-perspective" class="hud-badge hud-badge-green">SHOOTER POV</span>
+          <span id="hud-badge-env" class="hud-badge">INDOOR RANGE</span>
+          <span id="hud-badge-muzzle" class="hud-badge hud-badge-amber">A2 BIRDCAGE</span>
         </div>
 
-        <!-- Transport & Live Trigger Pads -->
-        <div class="panel transport-panel">
-          <div class="transport-row">
-            <div class="transport-buttons">
-              <button id="btn-replay" class="btn btn-accent" disabled>
-                ▶ Replay / Fire <kbd>Space</kbd>
-              </button>
-              <button id="btn-pause" class="btn btn-secondary" disabled>Pause</button>
-              <button id="btn-variation" class="btn btn-secondary" disabled title="Compile next deterministic variation with jitter">
-                🎲 Variation <span id="variation-idx">#0</span>
-              </button>
-              <button id="btn-export-wav" class="btn btn-secondary" disabled title="Deterministic offline WASM render to PCM16 WAV">
-                ⬇ Export WAV
-              </button>
-            </div>
-
-            <div class="transport-toggles">
-              <label class="toggle-label" title="Strip patch automation curves so sliders give full live manual control">
-                <input id="chk-freeplay" type="checkbox" />
-                <span>Freeplay (Manual RTPC)</span>
-              </label>
-              <div class="velocity-wrap" title="Live Trigger Pad Velocity">
-                <label for="trigger-velocity">VEL</label>
-                <input id="trigger-velocity" type="range" min="0.1" max="1.5" step="0.05" value="1.0" />
-                <span id="trigger-velocity-val" class="mono">1.00</span>
-              </div>
-            </div>
+        <div class="ballistics-grid">
+          <div class="bal-cell">
+            <span class="bal-label">VELOCITY</span>
+            <span id="hud-mach" class="bal-val">MACH 2.74</span>
+            <span id="hud-mach-tag" class="bal-tag bal-supersonic">SUPERSONIC</span>
           </div>
-
-          <div id="trigger-pads-wrap" class="trigger-pads-wrap hidden">
-            <span class="section-mini-label">LIVE EVENT PADS (polyphonic into live tail)</span>
-            <div id="trigger-pads" class="trigger-pads"></div>
+          <div class="bal-cell">
+            <span class="bal-label">CRACK-TO-BLAST</span>
+            <span id="hud-delta" class="bal-val">Δt 0.0 ms</span>
+            <span id="hud-distance" class="bal-sub">DIST 0.8 m</span>
+          </div>
+          <div class="bal-cell bal-cell-compact">
+            <span class="bal-label">c(20°C)</span>
+            <span id="hud-sos" class="bal-sub-val">343.2 m/s</span>
           </div>
         </div>
-
-        <!-- Real-Time RTPC Macro Sliders -->
-        <div class="panel controls-panel">
-          <div class="panel-header">
-            <h2>Real-Time RTPC Macros</h2>
-            <span class="hint">Zero-alloc live updates · double-click slider to reset</span>
-          </div>
-          <div id="macro-sliders" class="slider-grid">
-            <div class="empty-note">No macros declared on this patch. Use Direct Node Parameters below.</div>
-          </div>
-        </div>
-
-        <!-- Direct Node Parameter Handles (Collapsible) -->
-        <details class="panel node-params-panel" id="node-params-details">
-          <summary class="panel-header clickable">
-            <div class="summary-left">
-              <h2>Direct Node Parameters</h2>
-              <span id="node-param-count" class="pill">0</span>
-            </div>
-            <input
-              id="node-param-filter"
-              type="search"
-              class="filter-input"
-              placeholder="Filter node or param…"
-              onclick="event.stopPropagation()"
-            />
-          </summary>
-          <div id="node-param-groups" class="node-param-groups"></div>
-        </details>
       </section>
 
-      <!-- Right Column: Live Patch JSON Editor -->
-      <aside class="panel editor-panel">
-        <div class="panel-header">
-          <h2>Patch JSON</h2>
-          <div class="editor-actions">
-            <button id="btn-format-json" class="btn btn-sm btn-secondary">Format</button>
-            <button id="btn-compile-json" class="btn btn-sm btn-primary" title="Compile & hot-swap live graph (Ctrl+Enter)">
-              Compile <kbd>⌘↵</kbd>
-            </button>
+      <!-- HUD Top-Right: Peak SPL, Oscilloscope & Suppressor FRP/O2 -->
+      <section class="hud-panel hud-top-right" aria-label="Acoustic Telemetry and Oscilloscope">
+        <div class="spl-header">
+          <div class="spl-block">
+            <span class="hud-kicker">PEAK ACOUSTIC LEVEL</span>
+            <div class="spl-readout">
+              <span id="hud-spl-value" class="spl-number">—</span>
+              <span class="spl-unit">dB SPL</span>
+            </div>
+          </div>
+          <div class="dsp-mini-stats">
+            <span id="hud-cpu" class="dsp-stat" title="AudioWorklet DSP CPU Load">CPU —</span>
+            <span id="hud-xfade-badge" class="xfade-badge hidden">XFADE</span>
           </div>
         </div>
 
-        <div id="error-banner" class="error-banner hidden" role="alert"></div>
-
-        <textarea
-          id="patch-editor"
-          class="patch-editor"
-          spellcheck="false"
-          autocomplete="off"
-          aria-label="Declarative physfx v2.0 Patch JSON Editor"
-        ></textarea>
-
-        <div class="editor-footer">
-          <span id="compile-status" class="mono muted">Ready</span>
-          <span class="mono muted">Schema v2.0 · deny_unknown_fields</span>
+        <div class="meter-bars" aria-hidden="true">
+          <div class="meter-track"><div id="hud-meter-l" class="meter-fill"></div></div>
+          <div class="meter-track"><div id="hud-meter-r" class="meter-fill"></div></div>
         </div>
-      </aside>
+
+        <div class="scope-wrap">
+          <canvas id="oscilloscope-canvas" class="oscilloscope-canvas" width="240" height="68" aria-label="Live Audio Waveform Oscilloscope"></canvas>
+          <span class="scope-tag">TIME-DOMAIN // PA→DBFS</span>
+          <span id="hud-spl-sub" class="scope-sub">WASM 48kHz</span>
+        </div>
+
+        <!-- Suppressor O2 / First-Round Pop Bar (visible when suppressor attached) -->
+        <div id="hud-frp-panel" class="frp-panel hidden" aria-label="Suppressor First-Round Pop Oxygen Charge">
+          <div class="frp-row">
+            <span class="frp-title">SUPPRESSOR O₂ // FRP</span>
+            <span id="hud-frp-state" class="frp-state frp-hot">COLD BORE</span>
+          </div>
+          <div class="frp-bar-row">
+            <div class="frp-track">
+              <div id="hud-frp-fill" class="frp-fill" style="width: 100%"></div>
+            </div>
+            <span id="hud-frp-pct" class="frp-pct">100%</span>
+            <button id="btn-hud-purge-o2" class="frp-purge-btn" type="button" title="Reset suppressor chamber O₂ to 100% for Cold-Bore First-Round Pop">PURGE</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transient Status Toast & Error Banner -->
+      <div id="hud-toast" class="hud-toast hidden" role="status" aria-live="polite"></div>
+      <div id="hud-error-banner" class="hud-error-banner hidden" role="alert">
+        <span id="hud-error-text"></span>
+        <button id="btn-error-dismiss" class="error-dismiss-btn" type="button" aria-label="Dismiss error">×</button>
+      </div>
+
+      <!-- Audio Boot CTA Overlay (Browser Autoplay Policy) -->
+      <div id="audio-boot-overlay" class="audio-boot-overlay">
+        <div class="boot-card">
+          <div class="boot-kicker">RUST / WASM PROCEDURAL BALLISTICS ENGINE</div>
+          <h1 class="boot-title">M4A1 5.56×45mm NATO</h1>
+          <p class="boot-desc">
+            Zero-sample real-time physics synthesis — Friedlander uncorking shock, barrel tube resonance,
+            Mach-cone N-wave, suppressor O₂ First-Round Pop, and 3D-synced bouncing brass.
+          </p>
+          <button id="btn-boot-audio" class="boot-cta-btn" type="button">
+            <span class="boot-cta-icon" aria-hidden="true">▶</span>
+            <span>ARM ACOUSTIC ENGINE</span>
+          </button>
+          <div id="boot-status-sub" class="boot-hint">Click to arm, or press <kbd>SPACE</kbd> / pull trigger · Drag to orbit 3D CAD view</div>
+        </div>
+      </div>
+
+      <!-- HUD Bottom-Left: 5 Camera Preset Pills -->
+      <div id="camera-presets" class="hud-bottom-left camera-presets" role="group" aria-label="Camera Presets">
+        <button class="cam-pill active" data-cam="tac34" type="button">3/4 TAC</button>
+        <button class="cam-pill" data-cam="side" type="button">SIDE</button>
+        <button class="cam-pill" data-cam="ejection" type="button">EJECTION PORT</button>
+        <button class="cam-pill" data-cam="muzzle" type="button">MUZZLE</button>
+        <button class="cam-pill" data-cam="shooter" type="button">SHOOTER POV</button>
+      </div>
+
+      <!-- HUD Bottom-Right: Oversized Mag/Chamber Readout & Cyclic RPM -->
+      <section class="hud-panel hud-bottom-right" aria-label="Magazine and Cyclic Rate">
+        <div class="ammo-top-row">
+          <span id="hud-firemode-badge" class="firemode-tag">SEMI</span>
+          <span class="rpm-readout"><span id="hud-rpm-val">820</span> <span class="rpm-unit">RPM</span></span>
+        </div>
+        <div class="ammo-counter-row">
+          <span id="hud-ammo-mag" class="ammo-mag">30</span>
+          <span id="hud-ammo-chamber" class="ammo-chamber chamber-loaded">+1</span>
+        </div>
+        <div id="hud-ammo-status" class="ammo-status">STANAG 30RD · CHAMBERED</div>
+      </section>
     </main>
+
+    <!-- Bottom Tactile Control Deck -->
+    <footer class="control-deck" role="region" aria-label="Weapon Controls and Environment Deck">
+      <!-- Zone 1: 4-Position Fire Selector -->
+      <div class="deck-group deck-selector">
+        <div class="deck-label">SELECTOR <kbd class="kbd-mini">B</kbd></div>
+        <div id="fire-selector" class="selector-rail" role="radiogroup" aria-label="Fire Selector">
+          <button class="sel-btn" data-mode="safe" type="button" role="radio" aria-checked="false">SAFE</button>
+          <button class="sel-btn active" data-mode="semi" type="button" role="radio" aria-checked="true">SEMI</button>
+          <button class="sel-btn" data-mode="burst" type="button" role="radio" aria-checked="false">BURST</button>
+          <button class="sel-btn" data-mode="auto" type="button" role="radio" aria-checked="false">AUTO</button>
+        </div>
+      </div>
+
+      <!-- Zone 2: Primary Press-and-Hold FIRE Trigger + Reload & Manual Foley -->
+      <div class="deck-group deck-action">
+        <button id="btn-fire" class="fire-pad" type="button" aria-label="Hold to Fire">
+          <span class="fire-pad-label">FIRE</span>
+          <span class="fire-pad-sub">HOLD · <kbd class="kbd-mini">SPACE</kbd></span>
+        </button>
+
+        <button id="btn-reload" class="action-btn action-reload" type="button" title="Reload Magazine [R]">
+          <span class="action-main">RELOAD</span>
+          <kbd class="kbd-mini">R</kbd>
+        </button>
+
+        <div class="foley-stack" role="group" aria-label="Manual Mechanical Foley">
+          <button id="btn-rack" class="foley-btn" type="button" title="Rack Charging Handle [C]">
+            RACK <kbd class="kbd-mini">C</kbd>
+          </button>
+          <button id="btn-bolt-rel" class="foley-btn" type="button" title="Slap Bolt Release">
+            BOLT REL
+          </button>
+          <button id="btn-mag-eject" class="foley-btn" type="button" title="Eject Magazine">
+            MAG EJECT
+          </button>
+        </div>
+      </div>
+
+      <!-- Zone 3: Environments, Perspective & Quick Suppressor -->
+      <div class="deck-group deck-acoustics">
+        <div class="acoustics-row">
+          <div class="deck-subcol">
+            <div class="deck-label">ENVIRONMENT <kbd class="kbd-mini">1–5</kbd></div>
+            <div id="env-pills" class="pill-strip" role="group" aria-label="Acoustic Environments"></div>
+          </div>
+        </div>
+        <div class="acoustics-row acoustics-row-bottom">
+          <div class="deck-subcol">
+            <div class="deck-label">PERSPECTIVE <kbd class="kbd-mini">P</kbd></div>
+            <div id="perspective-pills" class="pill-strip" role="group" aria-label="Listener Perspective"></div>
+          </div>
+
+          <button id="btn-suppressor-quick" class="suppressor-btn" type="button" aria-pressed="false" title="Toggle Suppressor [S]">
+            <span class="sup-dot"></span>
+            <span class="sup-text">SUPP</span>
+            <kbd class="kbd-mini">S</kbd>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Collapsible Right Tune Drawer (Bottom Sheet on Mobile) -->
+    <div id="tune-backdrop" class="tune-backdrop hidden" aria-hidden="true"></div>
+    <aside id="tune-drawer" class="tune-drawer" aria-label="Ballistic Tuning Drawer" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <div class="hud-kicker">PHYSICS PARAMETERS // REAL-TIME RTPC</div>
+          <h2 class="drawer-title">BALLISTIC TUNING</h2>
+        </div>
+        <button id="btn-tune-close" class="drawer-close-btn" type="button" aria-label="Close Tuning Drawer">×</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Section 1: Muzzle & Ammo -->
+        <section class="tune-section">
+          <h3 class="tune-section-title">01 // MUZZLE &amp; AMMO</h3>
+
+          <div class="tune-field">
+            <label class="tune-label">Muzzle Device</label>
+            <div id="tune-muzzle-group" class="seg-group" role="group" aria-label="Muzzle Device"></div>
+          </div>
+
+          <div class="tune-field" id="field-suppressor-damping">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-suppressor-damping">Suppressor Damping</label>
+              <span id="val-suppressor-damping" class="tune-val">78%</span>
+            </div>
+            <input id="tune-suppressor-damping" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.78" />
+          </div>
+
+          <div class="tune-field" id="field-frp-intensity">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-frp-intensity">FRP Intensity (First-Round Pop)</label>
+              <span id="val-frp-intensity" class="tune-val">75%</span>
+            </div>
+            <input id="tune-frp-intensity" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.75" />
+            <button id="btn-purge-o2" class="drawer-inline-btn" type="button">
+              ❄ Cold Bore (Purge O₂ → 100%)
+            </button>
+          </div>
+
+          <div class="tune-field">
+            <label class="tune-label">Ammo Load</label>
+            <div id="tune-ammo-group" class="seg-group" role="group" aria-label="Ammunition Load"></div>
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-mach">Projectile Velocity (Mach)</label>
+              <span id="val-mach" class="tune-val">M 2.74</span>
+            </div>
+            <input id="tune-mach" class="tune-slider" type="range" min="0.30" max="3.50" step="0.01" value="2.74" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-barrel">Barrel Length</label>
+              <span id="val-barrel" class="tune-val">14.5"</span>
+            </div>
+            <input id="tune-barrel" class="tune-slider" type="range" min="10.3" max="20.0" step="0.1" value="14.5" />
+            <div id="tune-barrel-presets" class="chip-row">
+              <button class="chip-btn" data-barrel="10.3" type="button">10.3" Mk18</button>
+              <button class="chip-btn active" data-barrel="14.5" type="button">14.5" M4A1</button>
+              <button class="chip-btn" data-barrel="20.0" type="button">20.0" M16</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: Action & Mechanics -->
+        <section class="tune-section">
+          <h3 class="tune-section-title">02 // ACTION &amp; MECHANICS</h3>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-rpm">Cyclic Rate</label>
+              <span id="val-rpm" class="tune-val">820 RPM</span>
+            </div>
+            <input id="tune-rpm" class="tune-slider" type="range" min="600" max="1050" step="5" value="820" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-bolt-weight">Bolt / Receiver Mass</label>
+              <span id="val-bolt-weight" class="tune-val">50%</span>
+            </div>
+            <input id="tune-bolt-weight" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.50" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-bolt-damping">Action Damping</label>
+              <span id="val-bolt-damping" class="tune-val">45%</span>
+            </div>
+            <input id="tune-bolt-damping" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-buffer-twang">Buffer Spring Twang</label>
+              <span id="val-buffer-twang" class="tune-val">65%</span>
+            </div>
+            <input id="tune-buffer-twang" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.65" />
+          </div>
+
+          <div class="tune-field">
+            <label class="tune-label">Brass Floor Surface</label>
+            <div id="tune-floor-group" class="seg-group" role="group" aria-label="Floor Surface"></div>
+          </div>
+        </section>
+
+        <!-- Section 3: Acoustics & Mix -->
+        <section class="tune-section">
+          <h3 class="tune-section-title">03 // ACOUSTICS &amp; MIX</h3>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-distance">Listener Distance</label>
+              <span id="val-distance" class="tune-val">0.8 m</span>
+            </div>
+            <input id="tune-distance" class="tune-slider" type="range" min="0.35" max="500" step="0.05" value="0.75" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-rt60">Room / Terrain RT60 Scale</label>
+              <span id="val-rt60" class="tune-val">1.00×</span>
+            </div>
+            <input id="tune-rt60" class="tune-slider" type="range" min="0.2" max="3.0" step="0.02" value="1.0" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-mic-overload">Mic Overload / Saturation</label>
+              <span id="val-mic-overload" class="tune-val">25%</span>
+            </div>
+            <input id="tune-mic-overload" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.25" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label" for="tune-cinematic-punch">Cinematic Sub-Punch</label>
+              <span id="val-cinematic-punch" class="tune-val">35%</span>
+            </div>
+            <input id="tune-cinematic-punch" class="tune-slider" type="range" min="0" max="1" step="0.01" value="0.35" />
+          </div>
+
+          <div class="tune-field">
+            <div class="tune-label-row">
+              <label class="tune-label">Multi-Stem Audition</label>
+              <span class="tune-hint">Solo / combine stems</span>
+            </div>
+            <div id="tune-stems-group" class="stem-grid" role="group" aria-label="Audio Stems">
+              <button class="stem-pill active" data-stem="all" type="button">ALL</button>
+              <button class="stem-pill active" data-stem="blast" type="button">BLAST</button>
+              <button class="stem-pill active" data-stem="mech" type="button">MECH</button>
+              <button class="stem-pill active" data-stem="crack" type="button">CRACK</button>
+              <button class="stem-pill active" data-stem="shells" type="button">SHELLS</button>
+              <button class="stem-pill active" data-stem="tail" type="button">TAIL</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="drawer-footer">
+        <button id="btn-copy-share" class="drawer-footer-btn drawer-footer-primary" type="button">
+          Copy Share Link
+        </button>
+        <button id="btn-reset-factory" class="drawer-footer-btn" type="button">
+          Reset to Factory Spec
+        </button>
+      </div>
+    </aside>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>
