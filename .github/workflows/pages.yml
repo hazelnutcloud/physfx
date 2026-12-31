@@ -1,0 +1,96 @@
+name: Deploy M4A1 Firearms Demo to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build WASM & stage static site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build physfx-ffi WASM artifact
+        run: ./web/build.sh
+
+      - name: Stage static site into _site/
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site/assets _site/js _site/vendor _site/firearms
+
+          cp web/index.html _site/index.html
+          cp web/styles.css _site/styles.css
+          cp web/assets/physfx_ffi.wasm _site/assets/physfx_ffi.wasm
+          cp -r web/js/. _site/js/
+          cp -r web/vendor/. _site/vendor/
+          cp web/firearms/manifest.json _site/firearms/manifest.json
+
+          # Copy only runtime firearm assets (model.glb, profile.json, patch-template.json);
+          # omit build-only scripts such as build_m4a1.js and web/build.sh.
+          for firearm_dir in web/firearms/*/; do
+            firearm_id="$(basename "$firearm_dir")"
+            mkdir -p "_site/firearms/$firearm_id"
+            for asset in model.glb profile.json patch-template.json; do
+              if [[ -f "${firearm_dir}${asset}" ]]; then
+                cp "${firearm_dir}${asset}" "_site/firearms/${firearm_id}/${asset}"
+              fi
+            done
+          done
+
+          touch _site/.nojekyll
+
+          # Sanity-check expected runtime assets and ensure build scripts are omitted
+          test -s _site/index.html
+          test -s _site/styles.css
+          test -s _site/assets/physfx_ffi.wasm
+          test -s _site/firearms/manifest.json
+          test -s _site/firearms/m4a1/model.glb
+          test -s _site/firearms/m4a1/profile.json
+          test -s _site/firearms/m4a1/patch-template.json
+          test ! -e _site/build.sh
+          test ! -e _site/firearms/m4a1/build_m4a1.js
+
+          echo "==> Staged GitHub Pages artifact (_site/):"
+          find _site -maxdepth 4 -type f -exec ls -lh {} + | sort -k9
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
