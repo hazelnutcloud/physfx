@@ -34,6 +34,17 @@ impl AnalyzeFileRequest {
 /// sample rate via `rubato` for onset-aligned MR-STFT / Log-Mel / signed-delta comparison,
 /// and optionally writes a single or 3-panel diff spectrogram PNG to `req.plot_path`.
 pub fn analyze_audio_file(req: &AnalyzeFileRequest) -> Result<TelemetryReport, EngineError> {
+    let (report, _) = analyze_audio_file_with_plot_bytes(req, false)?;
+    Ok(report)
+}
+
+/// Same as [`analyze_audio_file`], optionally returning the rendered single or 3-panel diff
+/// spectrogram PNG bytes in memory (for multimodal MCP image attachments) without decoding or
+/// computing the STFT twice.
+pub fn analyze_audio_file_with_plot_bytes(
+    req: &AnalyzeFileRequest,
+    return_plot_bytes: bool,
+) -> Result<(TelemetryReport, Option<Vec<u8>>), EngineError> {
     let target_audio = physfx_io::read_audio_file(&req.target_path)?;
     let target_slices = target_audio.as_slices();
 
@@ -45,6 +56,8 @@ pub fn analyze_audio_file(req: &AnalyzeFileRequest) -> Result<TelemetryReport, E
         physical_arrival_delay_s: None,
         measure_loop_seam: false,
     };
+
+    let want_png = return_plot_bytes || req.plot_path.is_some();
 
     if let Some(ref_path) = &req.reference_path {
         let mut ref_audio = physfx_io::read_audio_file(ref_path)?;
@@ -60,17 +73,22 @@ pub fn analyze_audio_file(req: &AnalyzeFileRequest) -> Result<TelemetryReport, E
             &analyze_opts,
         )?;
 
-        if let Some(plot_path) = &req.plot_path {
-            physfx_analysis::write_diff_spectrogram_png(
-                plot_path,
+        let png_bytes = if want_png {
+            let bytes = physfx_analysis::render_diff_spectrogram_png(
                 &target_slices,
                 &ref_slices,
                 target_audio.sample_rate,
                 &req.plot_options,
             )?;
-        }
+            if let Some(plot_path) = &req.plot_path {
+                std::fs::write(plot_path, &bytes).map_err(physfx_io::IoError::Io)?;
+            }
+            return_plot_bytes.then_some(bytes)
+        } else {
+            None
+        };
 
-        Ok(report)
+        Ok((report, png_bytes))
     } else {
         let report = physfx_analysis::analyze_buffer(
             &target_slices,
@@ -78,15 +96,20 @@ pub fn analyze_audio_file(req: &AnalyzeFileRequest) -> Result<TelemetryReport, E
             &analyze_opts,
         )?;
 
-        if let Some(plot_path) = &req.plot_path {
-            physfx_analysis::write_spectrogram_png(
-                plot_path,
+        let png_bytes = if want_png {
+            let bytes = physfx_analysis::render_spectrogram_png(
                 &target_slices,
                 target_audio.sample_rate,
                 &req.plot_options,
             )?;
-        }
+            if let Some(plot_path) = &req.plot_path {
+                std::fs::write(plot_path, &bytes).map_err(physfx_io::IoError::Io)?;
+            }
+            return_plot_bytes.then_some(bytes)
+        } else {
+            None
+        };
 
-        Ok(report)
+        Ok((report, png_bytes))
     }
 }

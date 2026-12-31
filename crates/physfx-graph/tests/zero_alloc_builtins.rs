@@ -462,6 +462,9 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     );
 
     let barrel_slot = graph.macro_slot("barrel_length_m").unwrap();
+    let blast_node_idx = graph.node_index("blast").unwrap();
+    let exciter_node_idx = graph.node_index("exciter").unwrap();
+    let master_sub_handle = graph.node_param_handle("master", "sub_punch_db").unwrap();
     let dry_idx = graph.output_index("dry_blast").unwrap();
     let shaped_idx = graph.output_index("shaped").unwrap();
     let tail_idx = graph.output_index("tail").unwrap();
@@ -473,11 +476,22 @@ fn all_22_builtin_nodes_process_block_performs_zero_heap_allocations() {
     let mut engine_peak = 0.0f32;
     // 64 blocks * 64 frames = 4096 frames (~85.3 ms): saturates MinnaertBubbleStream voice
     // stealing and runs 4x oversampled 8-cylinder PistonEngine1D through RPM ramp, hot-gas
-    // temperature sweep, and throttle lift-off overrun pops with zero heap allocations.
+    // temperature sweep, throttle lift-off overrun pops, live event triggers, and direct
+    // NodeParamHandle updates with zero heap allocations.
     assert_zero_allocs("all-22-builtins CompiledGraph::process_block", || {
+        let _ = graph.node_index("blast");
+        let _ = graph.node_param_handle("master", "sub_punch_db");
+        let _ = graph.macro_name(barrel_slot);
+        let _ = graph.macro_bounds(barrel_slot);
+        let _ = graph.output_channels(dry_idx);
         for block in 0..64 {
             if block == 8 {
                 graph.set_macro_by_slot(barrel_slot, 0.65).unwrap();
+            }
+            if block == 12 {
+                graph.set_node_param_by_handle(master_sub_handle, 4.5).unwrap();
+                graph.trigger_event(blast_node_idx, 17, 0.8, 42).unwrap();
+                graph.trigger_event(exciter_node_idx, 80, 0.9, 99).unwrap();
             }
             graph.process_block(64).unwrap();
             let main = graph.main_output();

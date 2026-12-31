@@ -268,6 +268,7 @@ pub(crate) fn render_loop_validated(
         variation_index: 0,
         apply_jitter: false,
         seed_override: req.seed_override,
+        sample_rate_override: None,
         max_block_size: DEFAULT_BLOCK_SIZE,
     };
     let mut graph =

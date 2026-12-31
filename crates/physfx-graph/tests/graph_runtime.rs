@@ -470,3 +470,124 @@ fn stereo_parallel_pdc_alignment_and_direct_param_automation() {
     assert!((ml1[15] - expected_second_main).abs() < 1e-5);
     assert!((mr1[15] - expected_second_main).abs() < 1e-5);
 }
+
+#[test]
+fn realtime_live_events_node_param_handles_sample_rate_override_and_reset() {
+    let json = r#"{
+      "schema_version": "2.0",
+      "meta": { "name": "rt_controls", "category": "test" },
+      "render": { "sample_rate": 48000, "channels": 1, "duration_s": 0.1, "seed": 11 },
+      "macros": {
+        "master_gain": { "default": 1.0, "min": 0.0, "max": 4.0 }
+      },
+      "events": [
+        { "id": "e0", "time_s": 0.0, "target": "src", "velocity": 0.5 }
+      ],
+      "nodes": {
+        "src": { "type": "MockImpulseSource", "config": {}, "params": { "gain": 1.0 } },
+        "fx": { "type": "MockLatencyFx", "config": { "latency_samples": 0 }, "params": { "gain": "macros.master_gain" } }
+      },
+      "connections": [
+        { "from": "src.out", "to": "fx.in" }
+      ],
+      "outputs": { "main": "fx.out" }
+    }"#;
+
+    let reg = mock_registry();
+    let patch = parse_patch_json(json).unwrap();
+
+    // Sample-rate override rejects out-of-range values with SchemaValidation.
+    let bad_sr = CompiledGraph::compile_with_options(
+        &patch,
+        &reg,
+        &CompileOptions {
+            sample_rate_override: Some(1_000),
+            ..CompileOptions::default()
+        },
+    );
+    assert!(bad_sr.is_err());
+
+    let mut graph = CompiledGraph::compile_with_options(
+        &patch,
+        &reg,
+        &CompileOptions {
+            sample_rate_override: Some(44_100),
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(graph.sample_rate().as_u32(), 44_100);
+    assert_eq!(graph.macro_count(), 1);
+    assert_eq!(graph.macro_name(0), Some("master_gain"));
+    assert_eq!(graph.macro_bounds(0), Some((0.0, 4.0)));
+    assert_eq!(graph.output_count(), 1);
+    assert_eq!(graph.output_name(0), Some("main"));
+    assert_eq!(
+        graph.output_channels(0),
+        Some(physfx_core::signal::ChannelCount::Mono)
+    );
+
+    let src_idx = graph.node_index("src").expect("src node index");
+    assert_eq!(graph.node_name(src_idx), Some("src"));
+    let src_gain_handle = graph
+        .node_param_handle("src", "gain")
+        .expect("src gain handle");
+    assert_eq!(graph.node_param_value(src_gain_handle), Some(1.0));
+
+    // Mutate `src.gain` directly via handle to 2.0 and queue live events both inside block 0
+    // (offset 10) and spanning into block 1 (offset 70 -> sample 6 of block 1).
+    graph.set_node_param_by_handle(src_gain_handle, 2.0).unwrap();
+    assert_eq!(graph.node_param_value(src_gain_handle), Some(2.0));
+    graph.trigger_event(src_idx, 10, 0.75, 1).unwrap();
+    graph.trigger_event(src_idx, 70, 0.25, 2).unwrap();
+
+    // Out-of-bounds param update & non-finite velocity rejected cleanly.
+    assert!(matches!(
+        graph.set_node_param_by_handle(src_gain_handle, f64::NAN),
+        Err(RuntimeError::InvalidParamUpdate { .. })
+    ));
+    assert!(matches!(
+        graph.trigger_event(src_idx, 0, f64::INFINITY, 0),
+        Err(RuntimeError::InvalidEventPayload { .. })
+    ));
+    assert!(matches!(
+        graph.trigger_event(999, 0, 1.0, 0),
+        Err(RuntimeError::InvalidNodeIndex { .. })
+    ));
+
+    // Block 0 (samples 0..64): scheduled e0 (0.5 * 2.0 = 1.0) at 0, live (0.75 * 2.0 = 1.5) at 10.
+    graph.process_block(64).unwrap();
+    let AudioSlice::Mono(b0) = graph.main_output() else {
+        panic!("mono");
+    };
+    assert!((b0[0] - 1.0).abs() < 1e-6);
+    assert!((b0[10] - 1.5).abs() < 1e-6);
+
+    // Block 1 (samples 64..128): deferred live event (0.25 * 2.0 = 0.5) fires on exact offset 6.
+    graph.process_block(64).unwrap();
+    let AudioSlice::Mono(b1) = graph.main_output() else {
+        panic!("mono");
+    };
+    assert!((b1[6] - 0.5).abs() < 1e-6);
+
+    // Queue a future live event, then reset(): live queue is cleared and `src.gain` restores to 1.0!
+    graph.trigger_event(src_idx, 5, 1.0, 3).unwrap();
+    graph.reset();
+    assert_eq!(graph.node_param_value(src_gain_handle), Some(1.0));
+    graph.process_block(64).unwrap();
+    let AudioSlice::Mono(after_reset) = graph.main_output() else {
+        panic!("mono");
+    };
+    // Only scheduled e0 (0.5 * 1.0 = 0.5) at sample 0; live event at offset 5 was cleared.
+    assert!((after_reset[0] - 0.5).abs() < 1e-6);
+    assert_eq!(after_reset[5], 0.0);
+
+    // Verify queue capacity guard (MAX_LIVE_EVENTS_PER_NODE).
+    for i in 0..physfx_graph::MAX_LIVE_EVENTS_PER_NODE {
+        graph.trigger_event(src_idx, i, 1.0, i as u32).unwrap();
+    }
+    assert!(matches!(
+        graph.trigger_event(src_idx, 0, 1.0, 999),
+        Err(RuntimeError::EventQueueFull { .. })
+    ));
+}

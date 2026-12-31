@@ -7,10 +7,13 @@ pub mod batch;
 pub mod loop_render;
 pub mod optimize;
 pub mod post_process;
+pub mod presets;
 pub mod render;
 pub mod validate;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use physfx_analysis::AnalysisError;
 use physfx_core::node::DspError;
@@ -20,22 +23,32 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
-pub use analyze::{AnalyzeFileRequest, analyze_audio_file};
+pub use analyze::{
+    AnalyzeFileRequest, analyze_audio_file, analyze_audio_file_with_plot_bytes,
+};
 pub use batch::{
     BatchReport, BatchRequest, BatchVariationSummary, LoopSweepConfig, SweepAxis, render_batch,
-    render_batch_with_registry, sanitize_filename_stem,
+    render_batch_with_control, render_batch_with_registry, sanitize_filename_stem,
 };
 pub use loop_render::{
     LoopCycleSource, LoopOutput, LoopRequest, midi_note_and_pitch_fraction_from_hz, render_loop,
     render_loop_with_registry, write_loop_outputs,
 };
-pub use optimize::{OptimizeReport, OptimizeRequest, optimize_patch, optimize_patch_with_registry};
+pub use optimize::{
+    OptimizeReport, OptimizeRequest, optimize_patch, optimize_patch_with_control,
+    optimize_patch_with_registry,
+};
 pub use physfx_analysis::{PlotOptions, ReferenceDiff};
 pub use physfx_io::LoopRegion;
 pub use post_process::{ProcessedAudio, apply_post_process};
+pub use presets::{
+    CANONICAL_MATERIALS_FILE, CANONICAL_MATERIALS_PRESET_NAME, ResolvedPreset, StarterPatchMeta,
+    canonical_materials_pretty, list_presets_json, resolve_preset, starter_patches,
+};
 pub use render::{
-    RenderOutput, WrittenRenderFiles, render_patch, render_patch_with_registry, stem_output_path,
-    to_wav_bit_depth, write_render_outputs, write_render_plot, write_render_plot_with_options,
+    RenderOutput, WrittenRenderFiles, render_patch, render_patch_with_registry,
+    render_plot_png_bytes, stem_output_path, to_wav_bit_depth, write_render_outputs,
+    write_render_plot, write_render_plot_with_options,
 };
 pub use validate::{
     ValidationReport, check_resource_limits, validate_patch, validate_patch_with_registry,
@@ -74,6 +87,62 @@ impl Default for ResourceLimits {
     }
 }
 
+/// Progress snapshot emitted during long-running parallel `batch` and `optimize` operations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgressUpdate {
+    pub completed: u64,
+    pub total: u64,
+    pub message: Option<String>,
+}
+
+/// Thread-safe callback receiving [`ProgressUpdate`] notifications from parallel workers.
+pub type ProgressCallback = Arc<dyn Fn(ProgressUpdate) + Send + Sync>;
+
+/// Cooperative cancellation flag and optional progress reporter passed into long-running
+/// engine operations (`batch`, `optimize`), primarily for `physfx mcp` progress notifications
+/// and cancellation tokens.
+#[derive(Clone, Default)]
+pub struct ExecutionControl {
+    pub cancel_flag: Option<Arc<AtomicBool>>,
+    pub on_progress: Option<ProgressCallback>,
+}
+
+impl std::fmt::Debug for ExecutionControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionControl")
+            .field(
+                "cancelled",
+                &self
+                    .cancel_flag
+                    .as_ref()
+                    .map(|flag| flag.load(Ordering::Relaxed)),
+            )
+            .field("has_progress_callback", &self.on_progress.is_some())
+            .finish()
+    }
+}
+
+impl ExecutionControl {
+    /// Returns `true` if cooperative cancellation has been requested.
+    #[inline]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+
+    /// Emits a progress update if a callback is registered.
+    pub fn report(&self, completed: u64, total: u64, message: Option<String>) {
+        if let Some(cb) = &self.on_progress {
+            cb(ProgressUpdate {
+                completed,
+                total,
+                message,
+            });
+        }
+    }
+}
+
 /// Top-level engine error mapped cleanly to [`ExitStatusCode`].
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -89,6 +158,8 @@ pub enum EngineError {
     Io(#[from] IoError),
     #[error("resource limit exceeded: {0}")]
     ResourceLimit(String),
+    #[error("operation cancelled")]
+    Cancelled,
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
 }
@@ -105,9 +176,11 @@ impl EngineError {
                 ExitStatusCode::NumericalInstability
             }
             Self::ResourceLimit(_) => ExitStatusCode::ResourceLimitExceeded,
-            Self::Dsp(_) | Self::Analysis(_) | Self::Io(_) | Self::NotImplemented(_) => {
-                ExitStatusCode::IoOrRuntime
-            }
+            Self::Dsp(_)
+            | Self::Analysis(_)
+            | Self::Io(_)
+            | Self::Cancelled
+            | Self::NotImplemented(_) => ExitStatusCode::IoOrRuntime,
         }
     }
 }
@@ -199,6 +272,12 @@ pub fn error_to_json(err: &EngineError) -> Value {
             "status": "error",
             "exit_code": exit_code,
             "code": "io_error",
+            "message": err.to_string(),
+        }),
+        EngineError::Cancelled => json!({
+            "status": "error",
+            "exit_code": exit_code,
+            "code": "cancelled",
             "message": err.to_string(),
         }),
         EngineError::NotImplemented(_) => json!({

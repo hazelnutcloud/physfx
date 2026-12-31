@@ -137,6 +137,7 @@ pub(crate) fn render_validated_patch(
         variation_index: req.variation_index,
         apply_jitter: req.apply_jitter,
         seed_override: req.seed_override,
+        sample_rate_override: None,
         max_block_size: DEFAULT_BLOCK_SIZE,
     };
     let mut graph =
@@ -426,6 +427,17 @@ pub(crate) fn write_render_outputs_with_loop(
     })
 }
 
+/// Renders a deterministic waveform + log-frequency spectrogram PNG in memory for a
+/// completed [`RenderOutput`] using explicit [`PlotOptions`] (used by `physfx mcp` image payloads).
+pub fn render_plot_png_bytes(
+    output: &RenderOutput,
+    options: &PlotOptions,
+) -> Result<Vec<u8>, EngineError> {
+    let slices = output.main.as_slices();
+    let bytes = physfx_analysis::render_spectrogram_png(&slices, output.sample_rate, options)?;
+    Ok(bytes)
+}
+
 /// Renders and writes a deterministic waveform + log-frequency spectrogram PNG for a
 /// completed [`RenderOutput`] using default [`PlotOptions`].
 pub fn write_render_plot(output: &RenderOutput, path: &Path) -> Result<(), EngineError> {
@@ -682,5 +694,28 @@ pub(crate) fn map_runtime_error(err: RuntimeError) -> EngineError {
                 suggestion: None,
             })
         }
+        RuntimeError::InvalidParamUpdate { handle, message } => {
+            EngineError::Graph(GraphError::SchemaValidation {
+                json_pointer: "/nodes".to_string(),
+                message: format!("invalid node param update for handle {handle}: {message}"),
+                suggestion: None,
+            })
+        }
+        RuntimeError::InvalidNodeIndex { node_index } => EngineError::Graph(
+            GraphError::Topology(format!("invalid node index {node_index}")),
+        ),
+        RuntimeError::InvalidEventPayload { message } => {
+            EngineError::Graph(GraphError::SchemaValidation {
+                json_pointer: "/events".to_string(),
+                message,
+                suggestion: None,
+            })
+        }
+        RuntimeError::EventQueueFull {
+            node_index,
+            capacity,
+        } => EngineError::ResourceLimit(format!(
+            "live event queue full for node index {node_index} (capacity {capacity})"
+        )),
     }
 }

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::render::{render_patch_with_registry, render_validated_patch};
 use crate::validate::check_resource_limits;
-use crate::{EngineError, RenderRequest, ResourceLimits};
+use crate::{EngineError, ExecutionControl, RenderRequest, ResourceLimits};
 
 /// Penalty loss assigned to candidates whose render fails or yields non-finite metrics.
 const PENALTY_LOSS: f64 = 1.0e9;
@@ -125,10 +125,32 @@ pub fn optimize_patch(
 /// using an explicit [`NodeRegistry`] and deterministic parallel CMA-ES (`rayon`).
 pub fn optimize_patch_with_registry(
     patch: &Patch,
-    _raw_source: Option<&[u8]>,
+    raw_source: Option<&[u8]>,
     registry: &NodeRegistry,
     req: &OptimizeRequest,
 ) -> Result<(Patch, OptimizeReport), EngineError> {
+    optimize_patch_with_control(
+        patch,
+        raw_source,
+        registry,
+        req,
+        &ExecutionControl::default(),
+    )
+}
+
+/// Same as [`optimize_patch_with_registry`], with cooperative cancellation and progress
+/// notifications (`ExecutionControl`) emitted across baseline and CMA-ES generations.
+pub fn optimize_patch_with_control(
+    patch: &Patch,
+    _raw_source: Option<&[u8]>,
+    registry: &NodeRegistry,
+    req: &OptimizeRequest,
+    control: &ExecutionControl,
+) -> Result<(Patch, OptimizeReport), EngineError> {
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+
     let start_instant = Instant::now();
 
     // 1. Validate optimization budget and resource limits.
@@ -164,6 +186,19 @@ pub fn optimize_patch_with_registry(
     let reference_report =
         physfx_analysis::analyze_buffer(&ref_slices, target_sr, &AnalyzeOptions::default())?;
 
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+
+    let total_budget = u64::from(req.budget);
+    control.report(
+        0,
+        total_budget,
+        Some(format!(
+            "Starting CMA-ES optimization ({dim} params, budget={total_budget})"
+        )),
+    );
+
     // 5. Evaluate baseline (`initial_loss`) first — counts as 1 evaluation.
     let initial_x: Vec<f64> = vars.iter().map(|v| v.to_unit(v.initial)).collect();
     let initial_loss = evaluate_candidate(
@@ -182,12 +217,22 @@ pub fn optimize_patch_with_registry(
     let mut best_x = initial_x.clone();
     let mut best_loss = initial_loss;
 
+    control.report(
+        u64::from(evaluations),
+        total_budget,
+        Some(format!("Baseline evaluated: loss={initial_loss:.4}")),
+    );
+
     // 6. Run deterministic pure-Rust CMA-ES in normalized `[0, 1]^d`.
     if evaluations < req.budget {
         let mut cma = CmaEsState::new(dim, &initial_x, req.seed);
         let lambda_nom = cma.lambda_nom;
 
         while evaluations < req.budget {
+            if control.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+
             let remaining = (req.budget - evaluations) as usize;
             let pop_size = lambda_nom.min(remaining);
 
@@ -199,6 +244,9 @@ pub fn optimize_patch_with_registry(
                 .par_iter()
                 .enumerate()
                 .map(|(idx, x)| {
+                    if control.is_cancelled() {
+                        return (idx, PENALTY_LOSS);
+                    }
                     let loss = evaluate_candidate(
                         patch,
                         registry,
@@ -212,6 +260,10 @@ pub fn optimize_patch_with_registry(
                     (idx, loss)
                 })
                 .collect();
+
+            if control.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
 
             // Sort strictly by `(loss, candidate_index)` so state updates are 100% independent
             // of rayon thread scheduling.
@@ -227,10 +279,22 @@ pub fn optimize_patch_with_registry(
                 best_x = candidates[top_idx].clone();
             }
 
+            control.report(
+                u64::from(evaluations),
+                total_budget,
+                Some(format!(
+                    "Generation {generations} ({evaluations}/{total_budget} evals): best_loss={best_loss:.4}"
+                )),
+            );
+
             if evaluations < req.budget {
                 cma.update(&candidates, &scored, generations);
             }
         }
+    }
+
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
     }
 
     // 7. Produce tuned `Patch` clone, collect tuned_params map, and compute final ReferenceDiff.

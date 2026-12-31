@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use physfx_analysis::AnalyzeOptions;
 use physfx_core::math::{fabs, round};
@@ -18,7 +19,7 @@ use crate::render::{
     write_render_outputs, write_render_outputs_with_loop,
 };
 use crate::validate::check_resource_limits;
-use crate::{EngineError, RenderRequest, ResourceLimits};
+use crate::{EngineError, ExecutionControl, RenderRequest, ResourceLimits};
 
 /// A single RTPC sweep axis over a declared patch macro (`--sweep param=v1,v2,...`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -197,8 +198,32 @@ pub fn render_batch_with_registry(
     out_dir: &Path,
     req: &BatchRequest,
 ) -> Result<BatchReport, EngineError> {
+    render_batch_with_control(
+        patch,
+        raw_source,
+        registry,
+        out_dir,
+        req,
+        &ExecutionControl::default(),
+    )
+}
+
+/// Same as [`render_batch_with_registry`], with cooperative cancellation and progress callbacks
+/// (`ExecutionControl`) for long-running MCP or GUI invocations.
+pub fn render_batch_with_control(
+    patch: &Patch,
+    raw_source: Option<&[u8]>,
+    registry: &NodeRegistry,
+    out_dir: &Path,
+    req: &BatchRequest,
+    control: &ExecutionControl,
+) -> Result<BatchReport, EngineError> {
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+
     if !req.sweep.is_empty() {
-        return render_sweep_with_registry(patch, raw_source, registry, out_dir, req);
+        return render_sweep_with_control(patch, raw_source, registry, out_dir, req, control);
     }
 
     // 1. Validate batch count and resource limits before any heavy work or filesystem writes.
@@ -237,10 +262,21 @@ pub fn render_batch_with_registry(
     let patch_sha256 = compute_patch_sha256(patch, raw_source)?;
     let effective_seed = req.seed_override.unwrap_or(patch.render.seed);
 
+    let total_items = u64::from(req.count);
+    let completed = AtomicU64::new(0);
+    control.report(
+        0,
+        total_items,
+        Some(format!("Starting batch render of {total_items} variations")),
+    );
+
     // 4. Render variations 0..req.count in parallel with `rayon`.
     let mut rendered_results: Vec<(u32, Result<VariationWorkOutput, EngineError>)> = (0..req.count)
         .into_par_iter()
         .map(|variation_index| {
+            if control.is_cancelled() {
+                return (variation_index, Err(EngineError::Cancelled));
+            }
             let res = render_single_variation(
                 patch,
                 &validated,
@@ -250,9 +286,21 @@ pub fn render_batch_with_registry(
                 req,
                 variation_index,
             );
+            if res.is_ok() {
+                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                control.report(
+                    done,
+                    total_items,
+                    Some(format!("Rendered variation {done}/{total_items}")),
+                );
+            }
             (variation_index, res)
         })
         .collect();
+
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
 
     // 5. Sort strictly by `variation_index` BEFORE checking errors or writing files so both
     //    error diagnostics and disk artifacts are 100% independent of rayon thread scheduling.
@@ -261,6 +309,10 @@ pub fn render_batch_with_registry(
     let mut variations_data = Vec::with_capacity(rendered_results.len());
     for (variation_index, res) in rendered_results {
         variations_data.push((variation_index, res?));
+    }
+
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
     }
 
     // 6. Create output directory and write deterministic WAV files + manifest entries.
@@ -309,13 +361,18 @@ pub fn render_batch_with_registry(
 /// Validates sweep axes, expands deterministic ordered Cartesian product, enforces
 /// `max_batch_count`, renders all sweep points in parallel (`rayon`), and writes
 /// deterministic WAVs + optional `manifest.json`.
-fn render_sweep_with_registry(
+fn render_sweep_with_control(
     patch: &Patch,
     raw_source: Option<&[u8]>,
     registry: &NodeRegistry,
     out_dir: &Path,
     req: &BatchRequest,
+    control: &ExecutionControl,
 ) -> Result<BatchReport, EngineError> {
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+
     // 1. Validate every sweep axis against `patch.macros` (Exit 3 with Levenshtein typo hint).
     validate_sweep_axes(patch, &req.sweep)?;
 
@@ -346,11 +403,22 @@ fn render_sweep_with_registry(
     // 5. Build deterministic ordered Cartesian product of sweep points.
     let combinations = build_sweep_cartesian_product(&req.sweep, total_combinations);
 
+    let total_items = combinations.len() as u64;
+    let completed = AtomicU64::new(0);
+    control.report(
+        0,
+        total_items,
+        Some(format!("Starting RTPC sweep of {total_items} points")),
+    );
+
     // 6. Execute all sweep points in parallel via `rayon` (with `apply_jitter: false`).
     let mut rendered_results: Vec<(usize, Result<VariationWorkOutput, EngineError>)> = combinations
         .par_iter()
         .enumerate()
         .map(|(step_index, point)| {
+            if control.is_cancelled() {
+                return (step_index, Err(EngineError::Cancelled));
+            }
             let res = render_single_sweep_point(
                 patch,
                 &requested_stems,
@@ -359,9 +427,21 @@ fn render_sweep_with_registry(
                 req,
                 point,
             );
+            if res.is_ok() {
+                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                control.report(
+                    done,
+                    total_items,
+                    Some(format!("Rendered sweep point {done}/{total_items}")),
+                );
+            }
             (step_index, res)
         })
         .collect();
+
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
 
     // 7. Sort strictly by `step_index` BEFORE checking errors or writing files for 100% determinism.
     rendered_results.sort_by_key(|(idx, _)| *idx);
@@ -369,6 +449,10 @@ fn render_sweep_with_registry(
     let mut steps_data = Vec::with_capacity(rendered_results.len());
     for (step_index, res) in rendered_results {
         steps_data.push((step_index, res?));
+    }
+
+    if control.is_cancelled() {
+        return Err(EngineError::Cancelled);
     }
 
     // 8. Create output directory and write deterministic WAV files + manifest entries.

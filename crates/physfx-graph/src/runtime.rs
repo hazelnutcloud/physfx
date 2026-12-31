@@ -19,6 +19,28 @@ use crate::registry::NodeRegistry;
 use crate::schema::Patch;
 use crate::validate::MAX_PORTS_PER_NODE;
 
+/// Maximum number of pending live events buffered per node without heap allocation.
+pub const MAX_LIVE_EVENTS_PER_NODE: usize = 64;
+
+/// Opaque compact handle identifying a modulatable parameter on a compiled node
+/// for O(1), zero-allocation real-time updates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeParamHandle(u32);
+
+impl NodeParamHandle {
+    /// Constructs a handle from its raw integer index (for C-ABI / WASM interop).
+    #[inline]
+    pub const fn from_raw(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    /// Returns the raw integer index of this handle (for C-ABI / WASM interop).
+    #[inline]
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+
 /// Runtime error returned by [`CompiledGraph::process_block`] or dynamic control setters.
 #[derive(Debug, Error)]
 pub enum RuntimeError {
@@ -40,6 +62,18 @@ pub enum RuntimeError {
     /// Invalid macro slot or out-of-bounds macro value supplied to `set_macro_by_slot`.
     #[error("invalid macro update for slot {slot}: {message}")]
     InvalidMacroUpdate { slot: u16, message: String },
+    /// Invalid handle or out-of-bounds value supplied to `set_node_param_by_handle`.
+    #[error("invalid node param update for handle {handle}: {message}")]
+    InvalidParamUpdate { handle: u32, message: String },
+    /// Invalid node index supplied to `trigger_event`.
+    #[error("invalid node index {node_index} for live event trigger")]
+    InvalidNodeIndex { node_index: usize },
+    /// Invalid event payload (e.g., non-finite velocity) supplied to `trigger_event`.
+    #[error("invalid live event payload: {message}")]
+    InvalidEventPayload { message: String },
+    /// Pre-allocated per-node live event buffer reached capacity without reallocation.
+    #[error("live event queue full for node index {node_index} (capacity {capacity})")]
+    EventQueueFull { node_index: usize, capacity: usize },
 }
 
 /// Static pre-allocated PDC compensation delay line for mono or stereo audio paths.
@@ -150,6 +184,18 @@ pub(crate) struct ScheduledEvent {
     pub(crate) payload: EventPayload,
 }
 
+pub(crate) struct CompiledNodeParam {
+    pub(crate) node_idx: usize,
+    pub(crate) node_id: String,
+    pub(crate) name: &'static str,
+    pub(crate) param_id: usize,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) initial_value: f64,
+    pub(crate) current_value: f64,
+    pub(crate) modified_live: bool,
+}
+
 pub(crate) struct CompiledNode {
     pub(crate) id: String,
     pub(crate) dsp: Box<dyn DspNode>,
@@ -161,6 +207,7 @@ pub(crate) struct CompiledNode {
     pub(crate) control_edges: Vec<CompiledControlEdge>,
     pub(crate) scheduled_events: Vec<ScheduledEvent>,
     pub(crate) event_cursor: usize,
+    pub(crate) live_events: Vec<ScheduledEvent>,
     pub(crate) block_events: Vec<BlockEvent>,
     pub(crate) pdc_in_latency: usize,
     pub(crate) pdc_out_latency: usize,
@@ -207,12 +254,15 @@ pub(crate) struct CompiledGraphParts {
     pub(crate) max_block_size: usize,
     pub(crate) total_pdc_latency: usize,
     pub(crate) macro_slots: BTreeMap<String, u16>,
+    pub(crate) macro_names: Vec<String>,
     pub(crate) macro_bounds: Vec<(f64, f64)>,
     pub(crate) macro_values: Vec<f64>,
     pub(crate) resolved_macros: BTreeMap<String, f64>,
     pub(crate) resolved_node_params: BTreeMap<String, BTreeMap<String, f64>>,
     pub(crate) resolved_jitter_values: BTreeMap<String, f64>,
     pub(crate) resolved_event_times_s: BTreeMap<String, f64>,
+    pub(crate) node_indices: BTreeMap<String, usize>,
+    pub(crate) node_params: Vec<CompiledNodeParam>,
     pub(crate) nodes: Vec<CompiledNode>,
     pub(crate) param_bindings: Vec<CompiledParamBinding>,
     pub(crate) macro_automations: Vec<CompiledMacroAutomation>,
@@ -234,6 +284,7 @@ pub struct CompiledGraph {
     last_block_frames: usize,
 
     macro_slots: BTreeMap<String, u16>,
+    macro_names: Vec<String>,
     macro_bounds: Vec<(f64, f64)>,
     initial_macro_values: Vec<f64>,
     macro_values: Vec<f64>,
@@ -244,6 +295,8 @@ pub struct CompiledGraph {
     resolved_jitter_values: BTreeMap<String, f64>,
     resolved_event_times_s: BTreeMap<String, f64>,
 
+    node_indices: BTreeMap<String, usize>,
+    node_params: Vec<CompiledNodeParam>,
     nodes: Vec<CompiledNode>,
     param_bindings: Vec<CompiledParamBinding>,
     macro_automations: Vec<CompiledMacroAutomation>,
@@ -299,6 +352,7 @@ impl CompiledGraph {
             sample_cursor: 0,
             last_block_frames: 0,
             macro_slots: parts.macro_slots,
+            macro_names: parts.macro_names,
             macro_bounds: parts.macro_bounds,
             initial_macro_values,
             macro_values: parts.macro_values,
@@ -307,6 +361,8 @@ impl CompiledGraph {
             resolved_node_params: parts.resolved_node_params,
             resolved_jitter_values: parts.resolved_jitter_values,
             resolved_event_times_s: parts.resolved_event_times_s,
+            node_indices: parts.node_indices,
+            node_params: parts.node_params,
             nodes: parts.nodes,
             param_bindings: parts.param_bindings,
             macro_automations: parts.macro_automations,
@@ -412,6 +468,24 @@ impl CompiledGraph {
         self.effective_seed
     }
 
+    /// Number of declared macros in the compiled graph.
+    #[inline]
+    pub fn macro_count(&self) -> usize {
+        self.macro_names.len()
+    }
+
+    /// Returns the macro name for `slot`, if in bounds.
+    #[inline]
+    pub fn macro_name(&self, slot: u16) -> Option<&str> {
+        self.macro_names.get(slot as usize).map(String::as_str)
+    }
+
+    /// Returns the validated `(min, max)` bounds for macro `slot`, if in bounds.
+    #[inline]
+    pub fn macro_bounds(&self, slot: u16) -> Option<(f64, f64)> {
+        self.macro_bounds.get(slot as usize).copied()
+    }
+
     /// Looks up the compact slot index of a macro by name.
     pub fn macro_slot(&self, name: &str) -> Option<u16> {
         self.macro_slots.get(name).copied()
@@ -444,6 +518,134 @@ impl CompiledGraph {
             self.macro_values[idx] = value;
             self.macro_dirty[idx] = true;
         }
+        Ok(())
+    }
+
+    /// Number of compiled DSP nodes in topological execution order.
+    #[inline]
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns the node ID at topological `node_index`, if in bounds.
+    #[inline]
+    pub fn node_name(&self, node_index: usize) -> Option<&str> {
+        self.nodes.get(node_index).map(|n| n.id.as_str())
+    }
+
+    /// Looks up a node's topological index by its patch ID (zero heap allocations).
+    #[inline]
+    pub fn node_index(&self, node_id: &str) -> Option<usize> {
+        self.node_indices.get(node_id).copied()
+    }
+
+    /// Number of directly addressable runtime node parameters exposed via [`NodeParamHandle`].
+    #[inline]
+    pub fn node_param_count(&self) -> usize {
+        self.node_params.len()
+    }
+
+    /// Resolves `(node_id, param_name)` to a compact [`NodeParamHandle`] for O(1),
+    /// zero-allocation real-time updates (lookup itself allocates zero bytes).
+    pub fn node_param_handle(&self, node_id: &str, param_name: &str) -> Option<NodeParamHandle> {
+        for (idx, entry) in self.node_params.iter().enumerate() {
+            if entry.node_id == node_id && entry.name == param_name {
+                return Some(NodeParamHandle::from_raw(idx as u32));
+            }
+        }
+        None
+    }
+
+    /// Returns `(node_id, param_name, min, max)` metadata for `handle`, if valid.
+    #[inline]
+    pub fn node_param_info(&self, handle: NodeParamHandle) -> Option<(&str, &str, f64, f64)> {
+        self.node_params
+            .get(handle.as_u32() as usize)
+            .map(|p| (p.node_id.as_str(), p.name, p.min, p.max))
+    }
+
+    /// Returns the validated `(min, max)` bounds for `handle`, if valid.
+    #[inline]
+    pub fn node_param_bounds(&self, handle: NodeParamHandle) -> Option<(f64, f64)> {
+        self.node_params
+            .get(handle.as_u32() as usize)
+            .map(|p| (p.min, p.max))
+    }
+
+    /// Returns the last set/initial runtime value of `handle`, if valid.
+    #[inline]
+    pub fn node_param_value(&self, handle: NodeParamHandle) -> Option<f64> {
+        self.node_params
+            .get(handle.as_u32() as usize)
+            .map(|p| p.current_value)
+    }
+
+    /// Updates a compiled node's modulatable parameter directly by [`NodeParamHandle`] with
+    /// **zero heap allocations** on success.
+    pub fn set_node_param_by_handle(
+        &mut self,
+        handle: NodeParamHandle,
+        value: f64,
+    ) -> Result<(), RuntimeError> {
+        let idx = handle.as_u32() as usize;
+        let Some(entry) = self.node_params.get_mut(idx) else {
+            return Err(RuntimeError::InvalidParamUpdate {
+                handle: handle.as_u32(),
+                message: "node param handle out of bounds".to_string(),
+            });
+        };
+        if !value.is_finite() || value < entry.min || value > entry.max {
+            return Err(RuntimeError::InvalidParamUpdate {
+                handle: handle.as_u32(),
+                message: format!(
+                    "value {value} outside bounds [{}..={}]",
+                    entry.min, entry.max
+                ),
+            });
+        }
+        let node = &mut self.nodes[entry.node_idx];
+        if let Err(err) = node.dsp.set_param_by_id(entry.param_id, value) {
+            return Err(RuntimeError::Dsp {
+                node_id: node.id.clone(),
+                source: err,
+            });
+        }
+        entry.current_value = value;
+        entry.modified_live = true;
+        Ok(())
+    }
+
+    /// Schedules a sample-accurate live event on `node_index` at `sample_offset` frames from the
+    /// current [`Self::sample_cursor`] with **zero heap allocations** on success.
+    ///
+    /// Events with `sample_offset >= block_frames` remain queued in the node's pre-allocated
+    /// buffer and fire automatically on the exact later block containing that sample index.
+    pub fn trigger_event(
+        &mut self,
+        node_index: usize,
+        sample_offset: usize,
+        velocity: f64,
+        tag: u32,
+    ) -> Result<(), RuntimeError> {
+        if !velocity.is_finite() {
+            return Err(RuntimeError::InvalidEventPayload {
+                message: format!("event velocity must be finite, got {velocity}"),
+            });
+        }
+        let Some(node) = self.nodes.get_mut(node_index) else {
+            return Err(RuntimeError::InvalidNodeIndex { node_index });
+        };
+        if node.live_events.len() >= node.live_events.capacity() {
+            return Err(RuntimeError::EventQueueFull {
+                node_index,
+                capacity: node.live_events.capacity(),
+            });
+        }
+        let sample_index = self.sample_cursor.saturating_add(sample_offset as u64);
+        node.live_events.push(ScheduledEvent {
+            sample_index,
+            payload: EventPayload { velocity, tag },
+        });
         Ok(())
     }
 
@@ -518,6 +720,24 @@ impl CompiledGraph {
         max_delay
     }
 
+    /// Number of declared output buses.
+    #[inline]
+    pub fn output_count(&self) -> usize {
+        self.outputs.len()
+    }
+
+    /// Returns the declared output bus name at index `idx`, if in bounds.
+    #[inline]
+    pub fn output_name(&self, idx: usize) -> Option<&str> {
+        self.outputs.get(idx).map(|o| o.name.as_str())
+    }
+
+    /// Returns the channel layout (`Mono` or `Stereo`) of output bus `idx`, if in bounds.
+    #[inline]
+    pub fn output_channels(&self, idx: usize) -> Option<ChannelCount> {
+        self.outputs.get(idx).map(|o| o.buf.channels())
+    }
+
     /// Lists all declared output bus names in deterministic sorted order.
     pub fn output_names(&self) -> Vec<&str> {
         self.outputs.iter().map(|o| o.name.as_str()).collect()
@@ -569,10 +789,20 @@ impl CompiledGraph {
         for &(node_idx, param_id, init_val) in &self.initial_dynamic_params {
             let _ = self.nodes[node_idx].dsp.set_param_by_id(param_id, init_val);
         }
+        for param in &mut self.node_params {
+            if param.modified_live {
+                let _ = self.nodes[param.node_idx]
+                    .dsp
+                    .set_param_by_id(param.param_id, param.initial_value);
+                param.current_value = param.initial_value;
+                param.modified_live = false;
+            }
+        }
 
         for node in &mut self.nodes {
             node.dsp.reset();
             node.event_cursor = 0;
+            node.live_events.clear();
             node.block_events.clear();
             for buf in &mut node.audio_ins {
                 buf.clear(buf.capacity_frames());
@@ -791,7 +1021,7 @@ impl CompiledGraph {
                 ctrl_out[..block_frames].fill(0.0);
             }
 
-            // 4e. Gather block-relative sample-accurate events (zero alloc).
+            // 4e. Gather block-relative sample-accurate events (scheduled + live, zero alloc).
             node.block_events.clear();
             while node.event_cursor < node.scheduled_events.len() {
                 let ev = node.scheduled_events[node.event_cursor];
@@ -807,6 +1037,42 @@ impl CompiledGraph {
                     payload: ev.payload,
                 });
                 node.event_cursor += 1;
+            }
+
+            if !node.live_events.is_empty() {
+                let mut added_live = false;
+                let mut write_idx = 0usize;
+                for read_idx in 0..node.live_events.len() {
+                    let ev = node.live_events[read_idx];
+                    if ev.sample_index < sample_cursor {
+                        // Drop stale past event without retaining.
+                        continue;
+                    }
+                    if ev.sample_index < block_end {
+                        node.block_events.push(BlockEvent {
+                            sample_offset: (ev.sample_index - sample_cursor) as usize,
+                            payload: ev.payload,
+                        });
+                        added_live = true;
+                    } else {
+                        node.live_events[write_idx] = ev;
+                        write_idx += 1;
+                    }
+                }
+                node.live_events.truncate(write_idx);
+
+                // In-place stable insertion sort by `sample_offset` (O(N), zero heap allocation).
+                if added_live && node.block_events.len() > 1 {
+                    for i in 1..node.block_events.len() {
+                        let key = node.block_events[i];
+                        let mut j = i;
+                        while j > 0 && node.block_events[j - 1].sample_offset > key.sample_offset {
+                            node.block_events[j] = node.block_events[j - 1];
+                            j -= 1;
+                        }
+                        node.block_events[j] = key;
+                    }
+                }
             }
 
             // 4f. Build ProcessContext strictly on stack (zero heap allocations).

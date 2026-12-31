@@ -33,7 +33,7 @@ pub use registry::{
     default_registry, full_schema_bundle, levenshtein_distance, material_presets_json,
     suggest_nearest,
 };
-pub use runtime::{CompiledGraph, RuntimeError};
+pub use runtime::{CompiledGraph, MAX_LIVE_EVENTS_PER_NODE, NodeParamHandle, RuntimeError};
 pub use schema::{
     AutomationCurve, AutomationLane, AutomationPoint, BitDepth, ConnectionSpec, EventSpec,
     JitterDistribution, JitterRule, MacroSpec, NodeInstance, NormalizeConfig, NormalizeMode,

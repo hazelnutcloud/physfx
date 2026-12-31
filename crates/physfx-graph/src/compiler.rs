@@ -7,7 +7,7 @@ use physfx_core::dsp::DelayLine64;
 use physfx_core::math::{db_to_lin, round};
 use physfx_core::node::{DspNode, PrepareContext};
 use physfx_core::signal::{
-    AudioBuf, ChannelCount, DEFAULT_BLOCK_SIZE, EventPayload, MAX_BLOCK_SIZE, PortType,
+    AudioBuf, ChannelCount, DEFAULT_BLOCK_SIZE, EventPayload, MAX_BLOCK_SIZE, PortType, SampleRate,
 };
 
 use crate::GraphError;
@@ -16,11 +16,15 @@ use crate::jitter::{JitterTarget, resolve_jitter};
 use crate::registry::NodeRegistry;
 use crate::runtime::{
     CompiledAudioEdge, CompiledControlDestination, CompiledControlEdge, CompiledGraph,
-    CompiledGraphParts, CompiledMacroAutomation, CompiledNode, CompiledOutput,
-    CompiledParamAutomation, CompiledParamBinding, PdcDelay, ScheduledEvent,
+    CompiledGraphParts, CompiledMacroAutomation, CompiledNode, CompiledNodeParam, CompiledOutput,
+    CompiledParamAutomation, CompiledParamBinding, MAX_LIVE_EVENTS_PER_NODE, PdcDelay,
+    ScheduledEvent,
 };
 use crate::schema::Patch;
-use crate::validate::{ConnectionDestination, ValidatedPatch, escape_json_pointer, validate_patch};
+use crate::validate::{
+    ConnectionDestination, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, ValidatedPatch, escape_json_pointer,
+    validate_patch,
+};
 
 /// Options controlling graph compilation.
 #[derive(Clone, Debug)]
@@ -34,6 +38,8 @@ pub struct CompileOptions {
     pub apply_jitter: bool,
     /// Optional global seed override (e.g., `physfx batch --seed`), overriding `patch.render.seed`.
     pub seed_override: Option<u64>,
+    /// Optional runtime sample-rate override (Hz) for live game-engine / DAW / WebAudio hosts.
+    pub sample_rate_override: Option<u32>,
     /// Maximum outer processing block size in frames (`1..=MAX_BLOCK_SIZE`).
     pub max_block_size: usize,
 }
@@ -45,6 +51,7 @@ impl Default for CompileOptions {
             variation_index: 0,
             apply_jitter: false,
             seed_override: None,
+            sample_rate_override: None,
             max_block_size: DEFAULT_BLOCK_SIZE,
         }
     }
@@ -90,6 +97,23 @@ pub fn compile_validated_graph(
         });
     }
 
+    // 0. Resolve effective sample rate (honoring optional real-time host override).
+    let effective_sample_rate = match options.sample_rate_override {
+        Some(sr) => {
+            if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sr) {
+                return Err(GraphError::SchemaValidation {
+                    json_pointer: "/render/sample_rate".to_string(),
+                    message: format!(
+                        "sample_rate_override {sr} out of supported bounds ({MIN_SAMPLE_RATE}..={MAX_SAMPLE_RATE})"
+                    ),
+                    suggestion: Some("48000".to_string()),
+                });
+            }
+            SampleRate(sr)
+        }
+        None => validated.sample_rate,
+    };
+
     // 1. Resolve effective seed and apply optional variation jitter in exact Section 3.5 order.
     let effective_seed = options.seed_override.unwrap_or(validated.seed);
     let resolved = resolve_jitter(
@@ -127,7 +151,7 @@ pub fn compile_validated_graph(
         let mut dsp = factory.instantiate(&inst.config, params)?;
 
         let prepare_ctx = PrepareContext {
-            sample_rate: validated.sample_rate,
+            sample_rate: effective_sample_rate,
             max_block_size: options.max_block_size,
             global_seed: effective_seed,
             variation_index: options.variation_index,
@@ -198,15 +222,38 @@ pub fn compile_validated_graph(
         }
     }
 
-    // 5. Build per-node compiled execution structures, edge PDC delays, and scheduled events.
+    // 5. Build per-node compiled execution structures, edge PDC delays, node-param handles,
+    //    and scheduled events.
     let mut compiled_nodes = Vec::with_capacity(node_count);
     let mut initial_dynamic_params_map: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    let mut node_params: Vec<CompiledNodeParam> = Vec::new();
     let mut dsp_iter = dsp_nodes.into_iter();
 
     for v in 0..node_count {
         let node_id = &validated.topo_order[v];
         let vnode = validated.nodes.get(node_id).expect("validated node exists");
         let dsp = dsp_iter.next().expect("dsp node count matches");
+
+        for (param_name, meta) in &vnode.param_metas {
+            if let Some(param_id) = dsp.param_id(param_name) {
+                let initial_value = resolved_node_params
+                    .get(node_id)
+                    .and_then(|m| m.get(param_name))
+                    .copied()
+                    .unwrap_or(meta.default);
+                node_params.push(CompiledNodeParam {
+                    node_idx: v,
+                    node_id: node_id.clone(),
+                    name: meta.name,
+                    param_id,
+                    min: meta.min,
+                    max: meta.max,
+                    initial_value,
+                    current_value: initial_value,
+                    modified_live: false,
+                });
+            }
+        }
 
         let audio_ins: Vec<AudioBuf> = vnode
             .audio_in_channels
@@ -307,7 +354,7 @@ pub fn compile_validated_graph(
 
         // Gather & sort sample-accurate events targeting this node (shifted by upstream PDC).
         let mut scheduled_events = Vec::new();
-        let sr_f64 = validated.sample_rate.as_f64();
+        let sr_f64 = effective_sample_rate.as_f64();
         let pdc_shift = pdc_in_latency[v] as u64;
         for (ev_i, ev) in validated.events.iter().enumerate() {
             if ev.target_node == *node_id {
@@ -324,7 +371,8 @@ pub fn compile_validated_graph(
             }
         }
         scheduled_events.sort_by_key(|e| e.sample_index);
-        let block_events = Vec::with_capacity(scheduled_events.len());
+        let live_events = Vec::with_capacity(MAX_LIVE_EVENTS_PER_NODE);
+        let block_events = Vec::with_capacity(scheduled_events.len() + MAX_LIVE_EVENTS_PER_NODE);
 
         compiled_nodes.push(CompiledNode {
             id: node_id.clone(),
@@ -337,6 +385,7 @@ pub fn compile_validated_graph(
             control_edges,
             scheduled_events,
             event_cursor: 0,
+            live_events,
             block_events,
             pdc_in_latency: pdc_in_latency[v],
             pdc_out_latency: pdc_out_latency[v],
@@ -442,19 +491,22 @@ pub fn compile_validated_graph(
         .collect();
 
     Ok(CompiledGraph::from_parts(CompiledGraphParts {
-        sample_rate: validated.sample_rate,
+        sample_rate: effective_sample_rate,
         channels: validated.channels,
         duration_s: validated.duration_s,
         effective_seed,
         max_block_size: options.max_block_size,
         total_pdc_latency,
         macro_slots: validated.macro_slots.clone(),
+        macro_names: validated.macro_names.clone(),
         macro_bounds: validated.macro_bounds.clone(),
         macro_values,
         resolved_macros,
         resolved_node_params,
         resolved_jitter_values,
         resolved_event_times_s,
+        node_indices: node_index_by_id,
+        node_params,
         nodes: compiled_nodes,
         param_bindings,
         macro_automations,
