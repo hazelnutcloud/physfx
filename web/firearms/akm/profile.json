@@ -1,0 +1,220 @@
+{
+  "id": "akm",
+  "name": "AKM Rifle",
+  "shortLabel": "AKM 7.62",
+  "caliberLabel": "7.62×39mm Soviet",
+  "actionLabel": "Long-Stroke Gas Piston · Rotating 2-Lug Bolt",
+  "actionType": "closed_bolt_auto",
+  "caliberMm": 7.62,
+  "projectileLengthMm": 26.8,
+  "projectileMassGrains": 123,
+  "magCapacity": 30,
+  "chamberCapacity": 1,
+  "magLabel": "AK 30RD",
+  "hasBoltLockOpen": false,
+  "hasBufferTwang": false,
+  "fireModes": ["safe", "auto", "semi"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "auto": "AUTO",
+    "semi": "SEMI"
+  },
+  "defaultFireMode": "auto",
+  "defaultRpm": 600,
+  "rpmBounds": [520, 720],
+  "cyclicJitterPct": 0.032,
+  "defaultBarrelLengthIn": 16.3,
+  "barrelLengthInBounds": [10.5, 20.5],
+  "barrelPresetsIn": [
+    { "value": 10.5, "label": "10.5\" DRACO" },
+    { "value": 16.3, "label": "16.3\" AKM" },
+    { "value": 20.5, "label": "20.5\" RPK" }
+  ],
+  "baseMuzzlePressureMpa": 60.0,
+  "baffleCount": 7,
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "Slant Compensator", "shortLabel": "SLANT" },
+    { "id": "brake", "code": 1, "label": "Fighter Dual Brake", "shortLabel": "BRAKE" },
+    { "id": "suppressor", "code": 2, "label": "PBS-1 Suppressor", "shortLabel": "PBS-1" }
+  ],
+  "ammoPresets": [
+    {
+      "id": "m43",
+      "label": "M43 123gr FMJ",
+      "shortLabel": "M43 123GR",
+      "mach": 2.09,
+      "pressureScale": 1.0
+    },
+    {
+      "id": "hot_122",
+      "label": "Hot 122gr +P",
+      "shortLabel": "HOT 122GR",
+      "mach": 2.25,
+      "pressureScale": 1.15
+    },
+    {
+      "id": "us_sub",
+      "label": "US Subsonic 196gr",
+      "shortLabel": "US SUB 196",
+      "mach": 0.87,
+      "pressureScale": 0.72
+    }
+  ],
+  "actionLabels": {
+    "rack": "RACK BOLT",
+    "boltRel": "CHECK CHM",
+    "magEject": "ROCK MAG"
+  },
+  "kinematics": {
+    "hammerFallMs": 2.6,
+    "boltUnlockMs": 11.0,
+    "boltRearBottomMs": 46.0,
+    "bufferTwangDelayMs": 47.5,
+    "brassEjectDelayMs": 52.0,
+    "boltLockOpenMs": 64.0,
+    "boltLockupMs": 86.0,
+    "boltTravelM": 0.102
+  },
+  "suppressorO2": {
+    "recoveryTauS": 16.0,
+    "depleteRetain": 0.16,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.42,
+    "initialVyMinMps": 1.55,
+    "initialVyMaxMps": 2.15,
+    "gravityMps2": 9.81,
+    "minBounces": 4,
+    "maxBounces": 6
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 78,
+      "magIn": 710,
+      "magSeat": 825,
+      "boltRelease": 1210,
+      "boltHome": 1255,
+      "rackPull": 1210,
+      "rackHammerCock": 1295,
+      "rackRear": 1365,
+      "rackRelease": 1545,
+      "complete": 1860
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 78,
+      "magIn": 740,
+      "magSeat": 855,
+      "complete": 1460
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "hammerCock": 82,
+      "pullRear": 148,
+      "releaseForward": 325,
+      "complete": 470
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 44,
+      "complete": 200
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 78,
+      "magInsertSeat": 115,
+      "complete": 310
+    }
+  },
+  "scene3d": {
+    "floorY": -0.36,
+    "recoilScale": 1.24,
+    "climbScale": 1.32,
+    "boltTravelM": 0.102,
+    "magDropM": 0.25,
+    "magRockAngleDeg": 22,
+    "casingColor": "#c9963b",
+    "casingScale": 1.0,
+    "muzzleTipOffsetsM": {
+      "a2": 0.028,
+      "brake": 0.076,
+      "suppressor": 0.194
+    },
+    "brakeJetOffsetM": -0.024,
+    "selectorAngles": {
+      "safe": 0.0,
+      "auto": -0.26,
+      "semi": -0.46
+    },
+    "translucentNodes": ["DustCover", "Muzzle_Suppressor_Shell"],
+    "internalNodes": [
+      "BoltCarrierGroup",
+      "BufferSpring",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles",
+      "ChamberRound_762"
+    ],
+    "accentNodes": ["FireSelector", "MagCatch", "Magazine_AKM"],
+    "opaqueNodes": [
+      "LowerReceiver",
+      "Stock_AKM",
+      "Handguard_AKM",
+      "PistolGrip_AKM",
+      "RearSight_Tangent",
+      "GasBlock_AKM",
+      "FrontSight_AKM",
+      "Barrel_Assembly",
+      "Muzzle_A2",
+      "Muzzle_Brake"
+    ],
+    "cameraPresets": {
+      "tac34": {
+        "pos": [0.48, 0.16, 0.72],
+        "target": [0.06, -0.01, 0.0],
+        "fov": 36
+      },
+      "side": {
+        "pos": [0.07, 0.015, 0.96],
+        "target": [0.07, -0.01, 0.0],
+        "fov": 34
+      },
+      "ejection": {
+        "pos": [0.04, 0.075, 0.36],
+        "target": [0.0, 0.022, 0.0],
+        "fov": 35
+      },
+      "muzzle": {
+        "pos": [0.69, 0.06, 0.3],
+        "target": [0.51, 0.024, 0.0],
+        "fov": 34
+      },
+      "shooter": {
+        "pos": [-0.3, 0.072, 0.002],
+        "target": [0.461, 0.0705, 0.0],
+        "fov": 40
+      }
+    }
+  },
+  "defaults": {
+    "environment": "indoor_range",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "a2",
+    "suppressorDamping": 0.76,
+    "frpIntensity": 0.8,
+    "ammoPreset": "m43",
+    "machNumber": 2.09,
+    "barrelLengthIn": 16.3,
+    "rpm": 600,
+    "boltWeight": 0.68,
+    "boltDamping": 0.38,
+    "bufferTwang": 0.0,
+    "floorSurface": "concrete",
+    "distanceM": 0.75,
+    "rt60Scale": 1.0,
+    "micOverload": 0.5,
+    "cinematicPunch": 0.65
+  }
+}
