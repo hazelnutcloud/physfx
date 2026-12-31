@@ -4,12 +4,22 @@
   "shortLabel": "M4A1 5.56",
   "caliberLabel": "5.56×45mm NATO",
   "actionLabel": "Direct Impingement · Rotating 7-Lug Bolt",
+  "actionType": "closed_bolt_auto",
   "caliberMm": 5.56,
   "projectileLengthMm": 23.0,
   "projectileMassGrains": 62,
   "magCapacity": 30,
   "chamberCapacity": 1,
+  "magLabel": "STANAG 30RD",
+  "hasBoltLockOpen": true,
+  "hasBufferTwang": true,
   "fireModes": ["safe", "semi", "burst", "auto"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "semi": "SEMI",
+    "burst": "BURST",
+    "auto": "AUTO"
+  },
   "defaultFireMode": "semi",
   "burstCount": 3,
   "defaultRpm": 800,
@@ -17,9 +27,57 @@
   "cyclicJitterPct": 0.025,
   "defaultBarrelLengthIn": 14.5,
   "barrelLengthInBounds": [10.3, 20.0],
-  "barrelPresetsIn": [10.3, 14.5, 20.0],
+  "barrelPresetsIn": [
+    { "value": 10.3, "label": "10.3\" Mk18" },
+    { "value": 14.5, "label": "14.5\" M4A1" },
+    { "value": 20.0, "label": "20.0\" M16" }
+  ],
   "baseMuzzlePressureMpa": 68.0,
   "baffleCount": 7,
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "A2 Flash Hider", "shortLabel": "A2 Flash Hider" },
+    { "id": "brake", "code": 1, "label": "Muzzle Brake", "shortLabel": "Muzzle Brake" },
+    { "id": "suppressor", "code": 2, "label": "Suppressor", "shortLabel": "Suppressor" }
+  ],
+  "ammoPresets": [
+    { "id": "m855", "label": "M855 62gr NATO", "shortLabel": "M855", "mach": 2.74, "pressureScale": 1.0 },
+    { "id": "hot_p", "label": "+P 55gr Hot", "shortLabel": "+P 55gr", "mach": 2.97, "pressureScale": 1.18 },
+    { "id": "subsonic", "label": "Subsonic 77gr", "shortLabel": "Sub 77gr", "mach": 0.89, "pressureScale": 0.44 }
+  ],
+  "actionLabels": {
+    "rack": "RACK",
+    "boltRel": "BOLT REL",
+    "magEject": "MAG EJECT"
+  },
+  "scene3d": {
+    "floorY": -0.35,
+    "recoilScale": 1.0,
+    "climbScale": 1.0,
+    "boltTravelM": 0.088,
+    "magDropM": 0.24,
+    "magRockAngleDeg": 8.0,
+    "barrelReciprocateM": 0.0,
+    "pumpTravelM": 0.0,
+    "casingColor": "#e6b84c",
+    "casingScale": 1.0,
+    "brakeJetOffsetM": -0.012,
+    "translucentNodes": ["UpperReceiver", "BufferTube", "Muzzle_Suppressor_Shell"],
+    "internalNodes": [
+      "BoltCarrierGroup",
+      "BufferWeight",
+      "BufferSpring",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles",
+      "ChamberRound_556"
+    ],
+    "accentNodes": [
+      "ChargingHandle",
+      "EjectionPortCover",
+      "FireSelector",
+      "BoltCatch",
+      "Magazine_STANAG"
+    ]
+  },
   "kinematics": {
     "hammerFallMs": 2.2,
     "boltUnlockMs": 8.5,

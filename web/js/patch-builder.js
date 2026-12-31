@@ -205,6 +205,18 @@ export const MUZZLE_DEVICES = [
   { id: "suppressor", code: 2, label: "Suppressor" },
 ];
 
+const CANONICAL_MUZZLE_IDS = ["a2", "brake", "suppressor"];
+
+const DEFAULT_FIRE_MODE_LABELS = {
+  safe: "SAFE",
+  semi: "SEMI",
+  burst: "BURST",
+  auto: "AUTO",
+  pump: "PUMP",
+  low: "2000",
+  high: "4000",
+};
+
 export function clampNumber(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -225,12 +237,107 @@ export function getFloorSurfaceById(id) {
   return FLOOR_SURFACES.find((s) => s.id === id) || FLOOR_SURFACES[0];
 }
 
-export function getAmmoPresetById(id) {
-  return AMMO_PRESETS.find((a) => a.id === id) || AMMO_PRESETS[0];
+export function getFireModes(profile = null) {
+  if (Array.isArray(profile?.fireModes) && profile.fireModes.length > 0) {
+    return profile.fireModes.map((m) => String(m));
+  }
+  return ["safe", "semi", "burst", "auto"];
 }
 
-export function getMuzzleDeviceById(id) {
-  return MUZZLE_DEVICES.find((d) => d.id === id) || MUZZLE_DEVICES[0];
+export function getFireModeLabel(mode, profile = null) {
+  const key = String(mode || "");
+  if (profile?.fireModeLabels && typeof profile.fireModeLabels[key] === "string") {
+    return profile.fireModeLabels[key];
+  }
+  return DEFAULT_FIRE_MODE_LABELS[key] || key.toUpperCase();
+}
+
+export function getAmmoPresets(profile = null) {
+  if (Array.isArray(profile?.ammoPresets) && profile.ammoPresets.length > 0) {
+    return profile.ammoPresets.map((a, idx) => ({
+      id: String(a.id || `ammo_${idx}`),
+      label: String(a.label || a.shortLabel || a.id || `Load ${idx + 1}`),
+      shortLabel: String(a.shortLabel || a.label || a.id || `Load ${idx + 1}`),
+      mach: clampNumber(a.mach, 0.3, 5.0, 2.0),
+      pressureScale: clampNumber(a.pressureScale, 0.15, 2.5, 1.0),
+    }));
+  }
+  return AMMO_PRESETS;
+}
+
+export function getAmmoPresetById(id, profile = null) {
+  const list = getAmmoPresets(profile);
+  return list.find((a) => a.id === id) || list[0];
+}
+
+export function getMuzzleDevices(profile = null) {
+  const raw = profile?.muzzleDevices;
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw.map((d, idx) => {
+      const code = Number.isFinite(Number(d?.code))
+        ? clampNumber(Math.round(Number(d.code)), 0, 2, Math.min(idx, 2))
+        : Math.min(idx, 2);
+      const rawId = typeof d?.id === "string" ? d.id : CANONICAL_MUZZLE_IDS[code];
+      const canonicalId = CANONICAL_MUZZLE_IDS.includes(rawId)
+        ? rawId
+        : CANONICAL_MUZZLE_IDS[code];
+      const fallback = MUZZLE_DEVICES[code] || MUZZLE_DEVICES[0];
+      const label = String(d?.label || d?.shortLabel || fallback.label);
+      const shortLabel = String(d?.shortLabel || d?.label || fallback.label);
+      return { id: canonicalId, rawId, code, label, shortLabel };
+    });
+  }
+  if (raw && typeof raw === "object") {
+    return MUZZLE_DEVICES.map((base) => {
+      const override = raw[base.id];
+      if (typeof override === "string") {
+        return { ...base, rawId: base.id, label: override, shortLabel: override };
+      }
+      if (override && typeof override === "object") {
+        const label = String(override.label || override.shortLabel || base.label);
+        const shortLabel = String(override.shortLabel || override.label || label);
+        return { ...base, rawId: base.id, label, shortLabel };
+      }
+      return { ...base, rawId: base.id, shortLabel: base.label };
+    });
+  }
+  return MUZZLE_DEVICES.map((d) => ({ ...d, rawId: d.id, shortLabel: d.label }));
+}
+
+export function getMuzzleDeviceById(id, profile = null) {
+  const list = getMuzzleDevices(profile);
+  return (
+    list.find((d) => d.id === id || d.rawId === id || String(d.code) === String(id)) ||
+    list[0]
+  );
+}
+
+export function getBarrelBounds(profile = null) {
+  const b = profile?.barrelLengthInBounds || profile?.barrelRangeIn;
+  if (Array.isArray(b) && b.length >= 2) {
+    const lo = clampNumber(b[0], 2.0, 48.0, 10.3);
+    const hi = clampNumber(b[1], lo, 48.0, 20.0);
+    return [lo, hi];
+  }
+  const def = Number(profile?.defaultBarrelLengthIn);
+  if (Number.isFinite(def) && (def < 10.3 || def > 20.0)) {
+    return [Math.min(2.0, def), Math.max(40.0, def)];
+  }
+  return [10.3, 20.0];
+}
+
+export function getRpmBounds(profile = null) {
+  const b = profile?.rpmBounds || profile?.rpmRange;
+  if (Array.isArray(b) && b.length >= 2) {
+    const lo = clampNumber(b[0], 20, 6000, 600);
+    const hi = clampNumber(b[1], lo, 6000, 1050);
+    return [lo, hi];
+  }
+  const def = Number(profile?.defaultRpm);
+  if (Number.isFinite(def) && (def < 600 || def > 1050)) {
+    return [Math.min(30, def), Math.max(4500, def)];
+  }
+  return [600, 1050];
 }
 
 /**
@@ -240,26 +347,49 @@ export function getMuzzleDeviceById(id) {
 export function DEFAULT_TUNE_STATE(profile = null) {
   const p = profile && typeof profile === "object" ? profile : {};
   const d = p.defaults && typeof p.defaults === "object" ? p.defaults : {};
+  const fireModes = getFireModes(p);
+  const ammoPresets = getAmmoPresets(p);
+  const [barrelMin, barrelMax] = getBarrelBounds(p);
+  const [rpmMin, rpmMax] = getRpmBounds(p);
+
+  const defaultAmmoId = d.ammoPreset || ammoPresets[0].id;
+  const ammoMeta = getAmmoPresetById(defaultAmmoId, p);
+  const defaultMuzzleId = getMuzzleDeviceById(d.muzzleDevice || "a2", p).id;
+  const defaultFireMode =
+    p.defaultFireMode && fireModes.includes(p.defaultFireMode)
+      ? p.defaultFireMode
+      : fireModes.find((m) => m !== "safe") || fireModes[0] || "semi";
+
+  const defaultBarrelFallback = clampNumber(p.defaultBarrelLengthIn, barrelMin, barrelMax, 14.5);
+  const defaultRpmFallback = clampNumber(p.defaultRpm, rpmMin, rpmMax, 800);
+  const defaultTwangFallback = p.hasBufferTwang === false ? 0.0 : 0.65;
+
   return {
     weaponId: p.id || "m4a1",
-    fireMode: p.defaultFireMode || "semi",
+    fireMode: defaultFireMode,
     environment: d.environment || "indoor_range",
     perspective: d.perspective || "shooter_pov",
-    muzzleDevice: d.muzzleDevice || "a2",
+    muzzleDevice: defaultMuzzleId,
     suppressorDamping: clampNumber(d.suppressorDamping, 0.0, 1.0, 0.78),
     frpIntensity: clampNumber(d.frpIntensity, 0.0, 1.0, 0.75),
-    ammoPreset: d.ammoPreset || "m855",
-    machNumber: clampNumber(d.machNumber, 0.3, 5.0, 2.74),
-    barrelLengthIn: clampNumber(d.barrelLengthIn ?? p.defaultBarrelLengthIn, 10.3, 20.0, 14.5),
-    rpm: clampNumber(d.rpm ?? p.defaultRpm, 600, 1050, 800),
+    ammoPreset: ammoMeta.id,
+    machNumber: clampNumber(d.machNumber ?? ammoMeta.mach, 0.3, 5.0, ammoMeta.mach),
+    barrelLengthIn: clampNumber(
+      d.barrelLengthIn ?? p.defaultBarrelLengthIn,
+      barrelMin,
+      barrelMax,
+      defaultBarrelFallback
+    ),
+    rpm: clampNumber(d.rpm ?? p.defaultRpm, rpmMin, rpmMax, defaultRpmFallback),
     boltWeight: clampNumber(d.boltWeight, 0.0, 1.0, 0.5),
     boltDamping: clampNumber(d.boltDamping, 0.0, 1.0, 0.45),
-    bufferTwang: clampNumber(d.bufferTwang, 0.0, 1.0, 0.65),
+    bufferTwang: clampNumber(d.bufferTwang, 0.0, 1.0, defaultTwangFallback),
     floorSurface: d.floorSurface || "concrete",
     distanceM: clampNumber(d.distanceM, 0.35, 500.0, 0.75),
     rt60Scale: clampNumber(d.rt60Scale, 0.2, 3.0, 1.0),
     micOverload: clampNumber(d.micOverload, 0.0, 1.0, 0.45),
     cinematicPunch: clampNumber(d.cinematicPunch, 0.0, 1.0, 0.6),
+    motorRpm: clampNumber(d.motorRpm, 0.0, 1.0, 0.0),
     stems: {
       blast: true,
       mech: true,
@@ -280,18 +410,21 @@ export function computeLiveMacroValues(profile, tuneState) {
   const st = tuneState && typeof tuneState === "object" ? { ...baseState, ...tuneState } : baseState;
   const persp = getPerspectiveById(st.perspective);
   const surface = getFloorSurfaceById(st.floorSurface);
-  const ammo = getAmmoPresetById(st.ammoPreset);
-  const device = getMuzzleDeviceById(st.muzzleDevice);
+  const ammo = getAmmoPresetById(st.ammoPreset, profile);
+  const device = getMuzzleDeviceById(st.muzzleDevice, profile);
+  const [barrelMin, barrelMax] = getBarrelBounds(profile);
+  const refBarrelIn = clampNumber(profile?.defaultBarrelLengthIn, 2.0, 48.0, 14.5);
 
-  const barrelIn = clampNumber(st.barrelLengthIn, 10.3, 20.0, 14.5);
-  const barrelLengthM = clampNumber(barrelIn * 0.0254, 0.2, 0.65, 0.3683);
+  const barrelIn = clampNumber(st.barrelLengthIn, barrelMin, barrelMax, refBarrelIn);
+  const barrelLengthM = clampNumber(barrelIn * 0.0254, 0.08, 1.5, 0.3683);
 
   const mach = clampNumber(st.machNumber, 0.3, 5.0, ammo.mach);
-  const basePressureMpa = clampNumber(profile?.baseMuzzlePressureMpa, 15.0, 160.0, 68.0);
-  // Honor ammo preset pressure scale when Mach matches preset; scale smoothly if manually tuned.
+  const basePressureMpa = clampNumber(profile?.baseMuzzlePressureMpa, 10.0, 180.0, 68.0);
+  // Honor ammo preset pressure scale when Mach matches preset; scale smoothly with Mach & barrel length.
   const machRatioScale = Math.pow(clampNumber(mach / Math.max(0.3, ammo.mach), 0.25, 2.5, 1.0), 0.72);
-  const pressureScale = ammo.pressureScale * machRatioScale;
-  const muzzlePressureMpa = clampNumber(basePressureMpa * pressureScale, 15.0, 160.0, 68.0);
+  const barrelPressureScale = Math.pow(clampNumber(refBarrelIn / Math.max(2.0, barrelIn), 0.45, 2.2, 1.0), 0.32);
+  const pressureScale = ammo.pressureScale * machRatioScale * barrelPressureScale;
+  const muzzlePressureMpa = clampNumber(basePressureMpa * pressureScale, 10.0, 180.0, 68.0);
 
   const listenerDistM = clampNumber(st.distanceM, 0.35, 500.0, persp.defaultDistanceM);
   let mechDistM;
@@ -321,13 +454,14 @@ export function computeLiveMacroValues(profile, tuneState) {
     shells_distance_m: shellsDistM,
     bolt_weight: clampNumber(st.boltWeight, 0.0, 1.0, 0.5),
     bolt_damping: clampNumber(st.boltDamping, 0.0, 1.0, 0.45),
-    buffer_twang: clampNumber(st.bufferTwang, 0.0, 1.0, 0.65),
+    buffer_twang: clampNumber(st.bufferTwang, 0.0, 1.0, profile?.hasBufferTwang === false ? 0.0 : 0.65),
     surface_hardness: clampNumber(surface.hardness, 0.1, 1.0, 0.9),
     pan_azimuth_deg: clampNumber(persp.panAzimuthDeg, -90.0, 90.0, 0.0),
     rt60_scale: clampNumber(st.rt60Scale, 0.2, 3.0, 1.0),
     mic_sensitivity_spl_db: clampNumber(persp.micSensitivitySplDb, 100.0, 175.0, 156.0),
     mic_overload: clampNumber(st.micOverload, 0.0, 1.0, 0.45),
     cinematic_punch: clampNumber(st.cinematicPunch, 0.0, 1.0, 0.6),
+    motor_rpm: clampNumber(st.motorRpm, 0.0, 1.0, 0.0),
   };
 }
 
@@ -354,6 +488,36 @@ export function buildFirearmPatch(profile, patchTemplate, tuneState) {
 
   if (patchObj.meta && typeof patchObj.meta === "object") {
     patchObj.meta.name = `${weaponId}_${env.id}_${surface.id}`;
+  }
+
+  // Sync caliber / baffle / projectile structural config from profile cleanly (`deny_unknown_fields`).
+  if (patchObj.nodes?.blast) {
+    const cfg = { ...(patchObj.nodes.blast.config || {}) };
+    if (Number.isFinite(Number(profile?.caliberMm))) {
+      cfg.caliber_mm = clampNumber(profile.caliberMm, 2.0, 50.0, cfg.caliber_mm ?? 5.56);
+    }
+    if (Number.isFinite(Number(profile?.baffleCount))) {
+      cfg.baffle_count = Math.round(clampNumber(profile.baffleCount, 1, 12, cfg.baffle_count ?? 7));
+    }
+    patchObj.nodes.blast.config = cfg;
+  }
+
+  for (const nwId of ["nwave", "supersonic_refl"]) {
+    if (patchObj.nodes?.[nwId]) {
+      const cfg = { ...(patchObj.nodes[nwId].config || {}) };
+      if (Number.isFinite(Number(profile?.caliberMm))) {
+        cfg.caliber_mm = clampNumber(profile.caliberMm, 1.0, 500.0, cfg.caliber_mm ?? 5.56);
+      }
+      if (Number.isFinite(Number(profile?.projectileLengthMm))) {
+        cfg.projectile_length_mm = clampNumber(
+          profile.projectileLengthMm,
+          2.0,
+          3000.0,
+          cfg.projectile_length_mm ?? 23.0
+        );
+      }
+      patchObj.nodes[nwId].config = cfg;
+    }
   }
 
   // Configure AcousticSpace (`env_space`) strictly per environment (`deny_unknown_fields`).
@@ -397,7 +561,7 @@ export function buildFirearmPatch(profile, patchTemplate, tuneState) {
   if (patchObj.nodes?.floor_body) {
     patchObj.nodes.floor_body.config = {
       material: surface.material,
-      mode_count: 20,
+      mode_count: patchObj.nodes.floor_body.config?.mode_count ?? 20,
     };
     patchObj.nodes.floor_body.params = {
       ...(patchObj.nodes.floor_body.params || {}),
@@ -426,11 +590,15 @@ export function buildFirearmPatch(profile, patchTemplate, tuneState) {
  * Computes exact physical ballistic arrival geometry & peak SPL telemetry matching
  * `physfx_core::math::speed_of_sound_mps(20.0)` and `BallisticNWave::compute_arrival_time_s`.
  */
-export function computeBallisticTelemetry(tuneState) {
-  const st = tuneState && typeof tuneState === "object" ? tuneState : DEFAULT_TUNE_STATE(null);
+export function computeBallisticTelemetry(tuneState, profile = null) {
+  const st = tuneState && typeof tuneState === "object" ? tuneState : DEFAULT_TUNE_STATE(profile);
   const persp = getPerspectiveById(st.perspective);
-  const ammo = getAmmoPresetById(st.ammoPreset);
-  const device = getMuzzleDeviceById(st.muzzleDevice);
+  const ammo = getAmmoPresetById(st.ammoPreset, profile);
+  const device = getMuzzleDeviceById(st.muzzleDevice, profile);
+  const [barrelMin, barrelMax] = getBarrelBounds(profile);
+  const refBarrelIn = clampNumber(profile?.defaultBarrelLengthIn, 2.0, 48.0, 14.5);
+  const caliberMm = clampNumber(profile?.caliberMm, 2.0, 50.0, 5.56);
+  const basePressureMpa = clampNumber(profile?.baseMuzzlePressureMpa, 10.0, 180.0, 68.0);
 
   const tempC = 20.0;
   const speedOfSoundMps = 331.3 * Math.sqrt(1.0 + tempC / 273.15);
@@ -453,14 +621,16 @@ export function computeBallisticTelemetry(tuneState) {
   }
 
   // First-principles peak SPL estimate at listener position (dB SPL re 20 uPa).
-  const barrelIn = clampNumber(st.barrelLengthIn, 10.3, 20.0, 14.5);
+  const barrelIn = clampNumber(st.barrelLengthIn, barrelMin, barrelMax, refBarrelIn);
   const machRatioScale = Math.pow(clampNumber(mach / Math.max(0.3, ammo.mach), 0.25, 2.5, 1.0), 0.72);
   const pressureScale = Math.max(0.2, ammo.pressureScale * machRatioScale);
 
-  // Reference 5.56mm M4A1 14.5" forward 1m uncorking peak ~184.5 dB SPL.
+  // Reference 5.56mm M4A1 14.5" 68 MPa forward 1m uncorking peak ~184.5 dB SPL.
   let blast1mDb = 184.5;
+  blast1mDb += 10.0 * Math.log10(Math.pow(caliberMm / 5.56, 1.15));
+  blast1mDb += 20.0 * Math.log10(basePressureMpa / 68.0);
   // Shorter barrel increases uncorking pressure; longer barrel reduces it.
-  blast1mDb += 10.0 * Math.log10(Math.pow(14.5 / barrelIn, 1.85));
+  blast1mDb += 10.0 * Math.log10(Math.pow(refBarrelIn / barrelIn, 1.85));
   blast1mDb += 20.0 * Math.log10(pressureScale);
 
   const azRad = (Math.abs(persp.azimuthDeg) * Math.PI) / 180.0;
@@ -490,10 +660,12 @@ export function computeBallisticTelemetry(tuneState) {
 
   let estimatedPeakSplDb = blastAtListenerDb;
   if (persp.id === "downrange_flyby" && isSupersonic && crackArrivalMs !== null) {
-    // Whitham 5.56mm N-wave peak (~160 dB SPL at 3m miss distance, scaling r^(-3/4) -> -15 dB/dec).
+    // Whitham N-wave peak (~160 dB SPL at 3m miss distance for 5.56mm, scaling with caliber & r^(-3/4)).
     const machFactor = Math.pow(Math.max(0.05, mach * mach - 1.0), 0.125) / Math.pow(2.74 * 2.74 - 1.0, 0.125);
+    const caliberFactor = clampNumber(caliberMm / 5.56, 0.35, 3.0, 1.0);
     const crackSplDb =
       159.5 +
+      20.0 * Math.log10(caliberFactor) +
       20.0 * Math.log10(Math.max(0.1, machFactor)) -
       15.0 * Math.log10(Math.max(0.5, missM) / 3.0);
     estimatedPeakSplDb = Math.max(blastAtListenerDb, crackSplDb);

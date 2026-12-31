@@ -48,6 +48,10 @@ export class HudTelemetry {
       ammoMag: document.getElementById("hud-ammo-mag"),
       ammoChamber: document.getElementById("hud-ammo-chamber"),
       ammoStatus: document.getElementById("hud-ammo-status"),
+      rotaryPanel: document.getElementById("hud-rotary-panel"),
+      rotaryPct: document.getElementById("hud-rotary-pct"),
+      rotaryRpm: document.getElementById("hud-rotary-rpm"),
+      rotaryFill: document.getElementById("hud-rotary-fill"),
       rpmVal: document.getElementById("hud-rpm-val"),
       firemodeBadge: document.getElementById("hud-firemode-badge"),
 
@@ -56,6 +60,12 @@ export class HudTelemetry {
       errorText: document.getElementById("hud-error-text"),
       errorDismiss: document.getElementById("btn-error-dismiss"),
     };
+
+    this.profile = null;
+    this.actionType = "closed_bolt_auto";
+    this.motorNorm = 0.0;
+    this.barrelSpinRpm = 0.0;
+    this._lastWeaponState = null;
 
     if (this.el.errorDismiss) {
       this.el.errorDismiss.addEventListener("click", () => this.hideError());
@@ -127,9 +137,18 @@ export class HudTelemetry {
   }
 
   updateSpecAndBallistics({ profile, tuneState, telemetry, envMeta, perspMeta, muzzleMeta, ammoMeta }) {
+    if (profile) {
+      this.profile = profile;
+      this.actionType = profile.actionType || "closed_bolt_auto";
+    }
     const weaponName = profile?.name || profile?.displayName || "M4A1 CARBINE";
     const caliber = profile?.caliberLabel || profile?.caliber || "5.56×45mm NATO";
-    const barrelStr = `${Number(tuneState.barrelLengthIn || 14.5).toFixed(1)}"`;
+    const barrelNum = Number(tuneState.barrelLengthIn || 14.5);
+    const barrelFmt =
+      Math.abs(barrelNum * 10 - Math.round(barrelNum * 10)) > 0.05
+        ? barrelNum.toFixed(2)
+        : barrelNum.toFixed(1);
+    const barrelStr = `${barrelFmt}"`;
     const baseAmmoStr = ammoMeta?.shortLabel || ammoMeta?.label || String(tuneState.ammoPreset || "M855").toUpperCase();
     const isCustomMach =
       ammoMeta &&
@@ -164,6 +183,11 @@ export class HudTelemetry {
     this.suppressorActive = tuneState.muzzleDevice === "suppressor";
     if (this.el.frpPanel) {
       this.el.frpPanel.classList.toggle("hidden", !this.suppressorActive);
+    }
+
+    // Rotary spinup telemetry bar visibility (M134)
+    if (this.el.rotaryPanel) {
+      this.el.rotaryPanel.classList.toggle("hidden", this.actionType !== "rotary_electric");
     }
 
     // Ballistic readout
@@ -209,59 +233,148 @@ export class HudTelemetry {
   }
 
   updateWeaponState(ws = {}, tuneState = null) {
+    this._lastWeaponState = ws;
+    const profile = this.profile;
+    const actionType = ws.actionType || profile?.actionType || this.actionType || "closed_bolt_auto";
+    this.actionType = actionType;
+
     const magAmmo = Number(ws.magAmmo ?? ws.magRounds ?? ws.ammoInMag ?? ws.roundsInMag ?? 30);
-    const magCap = Number(ws.magCapacity ?? ws.capacity ?? 30);
+    const magCap = Number(ws.magCapacity ?? ws.capacity ?? profile?.magCapacity ?? 30);
+    const chamberCap = Number(ws.chamberCapacity ?? profile?.chamberCapacity ?? 1);
     const chambered = Boolean(ws.chambered ?? ws.chamberLoaded ?? ws.hasChamberRound ?? false);
     const boltLocked = Boolean(ws.boltLockedOpen ?? ws.boltLocked ?? false);
+    const needsPump = Boolean(ws.needsPump ?? false);
     const reloading = Boolean(ws.reloading ?? ws.isReloading ?? false);
     const magInserted = ws.magInserted ?? ws.hasMagazine ?? true;
     const fireMode = String(ws.fireMode ?? ws.mode ?? tuneState?.fireMode ?? "semi").toLowerCase();
     const o2 = ws.o2Fraction ?? ws.suppressorO2 ?? ws.frpCharge;
     const liveRpm = ws.liveRpm ?? tuneState?.rpm ?? ws.rpm ?? ws.cyclicRpm;
+    const magLabel = profile?.magLabel || `STANAG ${magCap}RD`;
 
     if (o2 != null && Number.isFinite(Number(o2))) {
       this.setO2Fraction(Number(o2));
     }
 
+    if (ws.motorNorm != null && Number.isFinite(Number(ws.motorNorm))) {
+      this.motorNorm = clamp(Number(ws.motorNorm), 0, 1);
+    }
+    if (ws.barrelSpinRpm != null && Number.isFinite(Number(ws.barrelSpinRpm))) {
+      this.barrelSpinRpm = Math.max(0, Number(ws.barrelSpinRpm));
+    }
+
+    if (this.el.rotaryPanel) {
+      this.el.rotaryPanel.classList.toggle("hidden", actionType !== "rotary_electric");
+    }
+    if (actionType === "rotary_electric") {
+      this._renderRotaryBar();
+    }
+
+    const padWidth = magCap >= 100 ? 3 : 2;
+    const lowThresh = Math.max(2, Math.round(magCap * 0.17));
+    const isEmpty = chamberCap === 0 ? magAmmo === 0 : magAmmo === 0 && !chambered;
+
     if (this.el.ammoMag) {
-      this.el.ammoMag.textContent = String(Math.max(0, Math.round(magAmmo))).padStart(2, "0");
-      this.el.ammoMag.classList.toggle("ammo-low", magAmmo > 0 && magAmmo <= 5);
-      this.el.ammoMag.classList.toggle("ammo-empty", magAmmo === 0 && !chambered);
+      this.el.ammoMag.textContent = String(Math.max(0, Math.round(magAmmo))).padStart(padWidth, "0");
+      this.el.ammoMag.classList.toggle("ammo-low", magAmmo > 0 && magAmmo <= lowThresh);
+      this.el.ammoMag.classList.toggle("ammo-empty", isEmpty);
     }
 
     if (this.el.ammoChamber) {
-      this.el.ammoChamber.textContent = chambered ? "+1" : "+0";
-      this.el.ammoChamber.classList.toggle("chamber-loaded", chambered);
+      if (chamberCap === 0) {
+        this.el.ammoChamber.textContent = magInserted && magAmmo > 0 ? "BELT" : "OPEN";
+        this.el.ammoChamber.classList.toggle("chamber-loaded", magInserted && magAmmo > 0);
+      } else {
+        this.el.ammoChamber.textContent = chambered ? "+1" : "+0";
+        this.el.ammoChamber.classList.toggle("chamber-loaded", chambered);
+      }
     }
 
     if (this.el.ammoStatus) {
-      this.el.ammoStatus.classList.remove("status-alert", "status-reloading");
+      this.el.ammoStatus.classList.remove("status-alert", "status-reloading", "status-pump");
       if (reloading) {
-        const stageLabel = ws.reloadStage ? ` (${String(ws.reloadStage).toUpperCase().replace(/_/g, " ")})` : "";
-        this.el.ammoStatus.textContent = `RELOADING${stageLabel}…`;
+        if (actionType === "pump_action") {
+          this.el.ammoStatus.textContent = `LOADING TUBE (${Math.round(magAmmo)}/${Math.round(magCap)})…`;
+        } else {
+          const stageLabel = ws.reloadStage ? ` (${String(ws.reloadStage).toUpperCase().replace(/_/g, " ")})` : "";
+          this.el.ammoStatus.textContent = `RELOADING${stageLabel}…`;
+        }
         this.el.ammoStatus.classList.add("status-reloading");
+      } else if (needsPump) {
+        this.el.ammoStatus.textContent = "PUMP REQUIRED [C]";
+        this.el.ammoStatus.classList.add("status-pump");
       } else if (boltLocked) {
-        this.el.ammoStatus.textContent = "BOLT LOCKED OPEN · PRESS [R]";
+        this.el.ammoStatus.textContent =
+          actionType === "pistol_striker"
+            ? "SLIDE LOCKED OPEN · PRESS [R]"
+            : "BOLT LOCKED OPEN · PRESS [R]";
         this.el.ammoStatus.classList.add("status-alert");
       } else if (!magInserted) {
-        this.el.ammoStatus.textContent = chambered ? "NO MAG · 1 IN CHAMBER" : "MAG EJECTED · PRESS [R]";
+        this.el.ammoStatus.textContent =
+          actionType === "rotary_electric"
+            ? "BELT BOX REMOVED · PRESS [R]"
+            : chambered
+              ? "NO MAG · 1 IN CHAMBER"
+              : "MAG EJECTED · PRESS [R]";
         this.el.ammoStatus.classList.add("status-alert");
-      } else if (magAmmo === 0 && !chambered) {
-        this.el.ammoStatus.textContent = "EMPTY · PRESS [R] TO RELOAD";
+      } else if (isEmpty) {
+        this.el.ammoStatus.textContent =
+          actionType === "rotary_electric"
+            ? "BELT EMPTY · PRESS [R] TO SWAP"
+            : "EMPTY · PRESS [R] TO RELOAD";
         this.el.ammoStatus.classList.add("status-alert");
+      } else if (actionType === "rotary_electric") {
+        const pct = Math.round(this.motorNorm * 100);
+        this.el.ammoStatus.textContent =
+          pct > 2
+            ? `${magLabel} · SPINUP ${pct}%`
+            : `${magLabel} · OPEN-BOLT READY`;
       } else {
-        this.el.ammoStatus.textContent = `STANAG ${magCap}RD · ${chambered ? "CHAMBERED" : "OPEN CHAMBER"}`;
+        this.el.ammoStatus.textContent = `${magLabel} · ${chambered ? "CHAMBERED" : "OPEN CHAMBER"}`;
       }
     }
 
     if (this.el.firemodeBadge) {
-      const labels = { safe: "SAFE", semi: "SEMI", burst: "3-RD BURST", auto: "FULL AUTO" };
-      this.el.firemodeBadge.textContent = labels[fireMode] || fireMode.toUpperCase();
+      const profileLabel = profile?.fireModeLabels?.[fireMode];
+      const defaultBadges = {
+        safe: "SAFE",
+        semi: "SEMI",
+        burst: "3-RD BURST",
+        auto: "FULL AUTO",
+        pump: "PUMP",
+        low: "2000 RPM",
+        high: "4000 RPM",
+      };
+      let badgeText = defaultBadges[fireMode] || fireMode.toUpperCase();
+      if (profileLabel) {
+        if (fireMode === "burst" && profileLabel.toUpperCase() === "BURST") {
+          badgeText = "3-RD BURST";
+        } else if (fireMode === "auto" && profileLabel.toUpperCase() === "AUTO") {
+          badgeText = "FULL AUTO";
+        } else if (/^\d+$/.test(profileLabel.trim())) {
+          badgeText = `${profileLabel.trim()} RPM`;
+        } else {
+          badgeText = profileLabel.toUpperCase();
+        }
+      }
+      this.el.firemodeBadge.textContent = badgeText;
       this.el.firemodeBadge.className = `firemode-tag mode-${fireMode}`;
     }
 
     if (this.el.rpmVal && liveRpm != null && Number.isFinite(Number(liveRpm))) {
       this.el.rpmVal.textContent = `${Math.round(Number(liveRpm))}`;
+    }
+  }
+
+  _renderRotaryBar() {
+    const pct = Math.round(clamp(this.motorNorm, 0, 1) * 100);
+    if (this.el.rotaryPct) {
+      this.el.rotaryPct.textContent = `${pct}%`;
+    }
+    if (this.el.rotaryRpm) {
+      this.el.rotaryRpm.textContent = `${Math.round(this.barrelSpinRpm)} B-RPM`;
+    }
+    if (this.el.rotaryFill) {
+      this.el.rotaryFill.style.width = `${pct}%`;
     }
   }
 
@@ -295,6 +408,33 @@ export class HudTelemetry {
 
     if (msg.o2Fraction != null && Number.isFinite(Number(msg.o2Fraction))) {
       this.setO2Fraction(Number(msg.o2Fraction));
+    }
+
+    if (this.actionType === "rotary_electric") {
+      let rotaryDirty = false;
+      if (msg.motorNorm != null && Number.isFinite(Number(msg.motorNorm))) {
+        this.motorNorm = clamp(Number(msg.motorNorm), 0, 1);
+        rotaryDirty = true;
+      }
+      if (msg.barrelSpinRpm != null && Number.isFinite(Number(msg.barrelSpinRpm))) {
+        this.barrelSpinRpm = Math.max(0, Number(msg.barrelSpinRpm));
+        rotaryDirty = true;
+      }
+      if (rotaryDirty) {
+        this._renderRotaryBar();
+        const ws = this._lastWeaponState;
+        const magAmmo = Number(ws?.magRounds ?? ws?.magAmmo ?? 1);
+        const reloading = Boolean(ws?.isReloading ?? ws?.reloading);
+        const magInserted = ws?.magInserted ?? true;
+        if (this.el.ammoStatus && !reloading && magInserted && magAmmo > 0) {
+          const magLabel = this.profile?.magLabel || "500RD BELT";
+          const pct = Math.round(this.motorNorm * 100);
+          this.el.ammoStatus.textContent =
+            pct > 2
+              ? `${magLabel} · SPINUP ${pct}%`
+              : `${magLabel} · OPEN-BOLT READY`;
+        }
+      }
     }
 
     this.meterLevelL = Math.max(peakL, this.meterLevelL * 0.72);
