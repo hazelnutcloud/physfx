@@ -1712,7 +1712,8 @@ input {
   .brand-slash,
   .gain-val,
   .gain-label,
-  .kbd-mini {
+  .kbd-mini,
+  .kbd-sep {
     display: none;
   }
 
@@ -1735,6 +1736,17 @@ input {
   .ballistics-grid {
     grid-template-columns: 1fr 1fr;
     gap: 6px;
+  }
+
+  .bal-cell {
+    min-width: 0;
+  }
+
+  .bal-val {
+    font-size: 10.5px;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.2;
   }
 
   .bal-cell-compact {
@@ -1816,5 +1828,25 @@ input {
 
   .tune-drawer.open {
     transform: translateY(0);
+  }
+}
+
+@media (max-width: 520px) {
+  .gain-slider {
+    display: none;
+  }
+
+  .weapon-pill {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .hud-top-left {
+    max-width: calc(100vw - 188px);
+  }
+
+  .ballistics-grid {
+    grid-template-columns: 1fr;
+    gap: 5px;
   }
 }
