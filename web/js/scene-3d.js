@@ -72,14 +72,14 @@ const CAMERA_PRESETS = {
     fov: 35,
   },
   muzzle: {
-    pos: new THREE.Vector3(0.64, 0.065, 0.28),
-    target: new THREE.Vector3(0.46, 0.03, 0.0),
+    pos: new THREE.Vector3(0.64, 0.06, 0.28),
+    target: new THREE.Vector3(0.46, 0.024, 0.0),
     fov: 34,
   },
   shooter: {
-    pos: new THREE.Vector3(-0.47, 0.12, 0.038),
-    target: new THREE.Vector3(0.44, 0.04, 0.0),
-    fov: 46,
+    pos: new THREE.Vector3(-0.34, 0.093, 0.004),
+    target: new THREE.Vector3(0.44, 0.091, 0.0),
+    fov: 42,
   },
 };
 
@@ -684,9 +684,36 @@ export class FirearmScene3D {
 
   _applyCadStyle(mesh, role) {
     const nodeName = this._nearestNamedPart(mesh);
+    const origMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const origName = String(origMat?.name || "").toLowerCase();
+    const isOpticLens =
+      origName.includes("optic_lens") ||
+      (this._hasAncestor(mesh, "Optic_Holo") &&
+        (origName.includes("lens") ||
+          origName.includes("glass") ||
+          origMat?.transparent ||
+          (origMat?.opacity != null && origMat.opacity < 0.9)));
+
     let mat;
     let edgeColor = 0x38f29c;
     let edgeOpacity = 0.66;
+
+    if (isOpticLens) {
+      mat = new THREE.MeshStandardMaterial({
+        color: 0x1ee69a,
+        emissive: 0x38f29c,
+        emissiveIntensity: 0.72,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      mesh.renderOrder = 4;
+      mesh.material = mat;
+      return;
+    }
 
     if (role === "translucent") {
       mat = new THREE.MeshStandardMaterial({
@@ -776,6 +803,15 @@ export class FirearmScene3D {
       lines.renderOrder = mesh.renderOrder + 1;
       mesh.add(lines);
     }
+  }
+
+  _hasAncestor(obj, targetName) {
+    let cur = obj;
+    while (cur) {
+      if (cur.name === targetName) return true;
+      cur = cur.parent;
+    }
+    return false;
   }
 
   _nearestNamedPart(obj) {
@@ -1022,9 +1058,11 @@ export class FirearmScene3D {
       case "blockedTrigger":
         this.triggerBlockedTimer = 0.14;
         break;
-      case "safetyClick":
-        if (evt.fireMode) this.state.fireMode = evt.fireMode;
+      case "safetyClick": {
+        const nextMode = evt.mode ?? evt.fireMode;
+        if (nextMode) this.state.fireMode = nextMode;
         break;
+      }
       case "brassBounce":
         this.syncBrassBounce(evt);
         break;
@@ -1035,13 +1073,18 @@ export class FirearmScene3D {
         const stg = String(evt.stage || "pull").toLowerCase();
         if (stg === "pull" || stg === "pull_start") {
           this.triggerRackBolt(false);
-        } else if (stg === "rear" && (evt.ejectedRound || this.state.chambered)) {
-          this._spawnBrassCasing(evt.casingId ?? null, true);
+        } else if (stg === "rear") {
+          const shouldEject = evt.ejectedRound != null ? Boolean(evt.ejectedRound) : this.state.chambered;
+          if (shouldEject) {
+            this._spawnBrassCasing(evt.casingId ?? null, true);
+          }
         }
         break;
       }
       case "boltRelease":
-        this.triggerBoltRelease();
+        if (evt.wasLockedOpen !== false) {
+          this.triggerBoltRelease();
+        }
         break;
       case "magEject":
         if (evt.action === "inserted") {

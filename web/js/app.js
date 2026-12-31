@@ -170,7 +170,6 @@ class BallisticsApp {
       magInserted: true,
       dustCoverOpen: false,
       o2Fraction: 1.0,
-      rpm: 800,
     };
 
     // Audio runtime state
@@ -260,7 +259,6 @@ class BallisticsApp {
     this.weaponState.fireMode = this.tuneState.fireMode;
     this.weaponState.magCapacity = Number(this.profile?.magCapacity || 30);
     this.weaponState.magRounds = this.weaponState.magCapacity;
-    this.weaponState.rpm = this.tuneState.rpm;
 
     // Sync UI & 3D immediately while model.glb loads asynchronously
     this._syncAllUi();
@@ -395,9 +393,12 @@ class BallisticsApp {
         } catch {
           // Ignore if synthetic pointer event
         }
+        const wasHeld = this.triggerHeldByPointer || this.triggerHeldByKey;
         this.activePointerId = e.pointerId;
         this.triggerHeldByPointer = true;
-        this._handleTriggerDown();
+        if (!wasHeld) {
+          this._handleTriggerDown();
+        }
       });
 
       const releasePointer = (e) => {
@@ -453,8 +454,11 @@ class BallisticsApp {
       if (e.code === "Space") {
         e.preventDefault();
         if (e.repeat) return;
+        const wasHeld = this.triggerHeldByPointer || this.triggerHeldByKey;
         this.triggerHeldByKey = true;
-        this._handleTriggerDown();
+        if (!wasHeld) {
+          this._handleTriggerDown();
+        }
         return;
       }
 
@@ -658,6 +662,9 @@ class BallisticsApp {
       }
       case "weaponState": {
         this.weaponState = { ...this.weaponState, ...msg };
+        if (!this.weaponState.isReloading && !this.weaponState.reloading) {
+          this.weaponState.reloadStage = null;
+        }
         if (msg.fireMode && FIRE_MODES.includes(msg.fireMode)) {
           this.tuneState.fireMode = msg.fireMode;
         }
@@ -714,10 +721,16 @@ class BallisticsApp {
         break;
       }
       case "safetyClick": {
-        const modeLabel = String(evt.fireMode || this.tuneState.fireMode || "").toUpperCase();
+        const modeVal = evt.mode ?? evt.fireMode ?? this.tuneState.fireMode;
+        const modeLabel = String(modeVal || "").toUpperCase();
         if (modeLabel) {
           this.hud.showToast(`SELECTOR → ${modeLabel}`, "green", 900);
         }
+        break;
+      }
+      case "reloadStage": {
+        this.weaponState.reloadStage = evt.stage === "complete" ? null : (evt.stage || null);
+        this.hud.updateWeaponState(this.weaponState, this.tuneState);
         break;
       }
       case "magEject": {

@@ -81,6 +81,7 @@ export class HudTelemetry {
     this.meterLevelL = 0;
     this.meterLevelR = 0;
     this.o2Fraction = 1.0;
+    this.frpThreshold = 0.45;
     this.suppressorActive = false;
     this.lastO2UpdateMs = performance.now();
     this.toastTimer = null;
@@ -154,6 +155,11 @@ export class HudTelemetry {
       this.el.badgeMuzzle.classList.toggle("hud-badge-amber", tuneState.muzzleDevice !== "a2");
     }
 
+    if (profile?.suppressorO2?.frpThreshold != null) {
+      const thresh = Number(profile.suppressorO2.frpThreshold);
+      if (Number.isFinite(thresh)) this.frpThreshold = clamp(thresh, 0, 1);
+    }
+
     // Suppressor O2/FRP panel visibility
     this.suppressorActive = tuneState.muzzleDevice === "suppressor";
     if (this.el.frpPanel) {
@@ -211,7 +217,7 @@ export class HudTelemetry {
     const magInserted = ws.magInserted ?? ws.hasMagazine ?? true;
     const fireMode = String(ws.fireMode ?? ws.mode ?? tuneState?.fireMode ?? "semi").toLowerCase();
     const o2 = ws.o2Fraction ?? ws.suppressorO2 ?? ws.frpCharge;
-    const liveRpm = ws.liveRpm ?? ws.rpm ?? ws.cyclicRpm ?? tuneState?.rpm;
+    const liveRpm = ws.liveRpm ?? tuneState?.rpm ?? ws.rpm ?? ws.cyclicRpm;
 
     if (o2 != null && Number.isFinite(Number(o2))) {
       this.setO2Fraction(Number(o2));
@@ -274,7 +280,7 @@ export class HudTelemetry {
       this.el.frpPct.textContent = `${pct}%`;
     }
     if (this.el.frpState) {
-      const isColdBore = this.o2Fraction >= 0.55;
+      const isColdBore = this.o2Fraction >= this.frpThreshold;
       this.el.frpState.textContent = isColdBore ? "COLD BORE" : "O₂ DEPLETED";
       this.el.frpState.className = `frp-state ${isColdBore ? "frp-hot" : "frp-cool"}`;
     }
@@ -286,6 +292,10 @@ export class HudTelemetry {
     const spl = Number(msg.estimatedSplDb);
     const cpu = Number(msg.cpuPct);
     const activeGraphs = Number(msg.activeGraphs || 1);
+
+    if (msg.o2Fraction != null && Number.isFinite(Number(msg.o2Fraction))) {
+      this.setO2Fraction(Number(msg.o2Fraction));
+    }
 
     this.meterLevelL = Math.max(peakL, this.meterLevelL * 0.72);
     this.meterLevelR = Math.max(peakR, this.meterLevelR * 0.72);

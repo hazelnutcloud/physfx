@@ -382,7 +382,11 @@ export class TuneDrawer {
     }
 
     if (this.el.distance) {
-      const dist = clamp(Number(tuneState.distanceM || 0.8), Number(this.el.distance.min || 0.5), Number(this.el.distance.max || 250));
+      const dist = clamp(
+        Number(tuneState.distanceM || 0.75),
+        Number(this.el.distance.min || 0.35),
+        Number(this.el.distance.max || 500)
+      );
       this.el.distance.value = String(dist);
       if (this.el.valDistance) {
         this.el.valDistance.textContent = dist < 10 ? `${dist.toFixed(1)} m` : `${Math.round(dist)} m`;
