@@ -245,71 +245,43 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     return {
       emptyReloadMs: {
         magRelease: t?.emptyReloadMs?.magRelease ?? 0,
-        magOut: t?.emptyReloadMs?.magOut ?? 110,
-        magOutSlideMs: t?.emptyReloadMs?.magOutSlideMs ?? 75,
-        magIn: t?.emptyReloadMs?.magIn ?? 640,
-        magInSlideMs: t?.emptyReloadMs?.magInSlideMs ?? 85,
-        magSeat: t?.emptyReloadMs?.magSeat ?? 880,
-        boltRelease: t?.emptyReloadMs?.boltRelease ?? 1240,
-        boltZipMs: t?.emptyReloadMs?.boltZipMs ?? 35,
-        boltHome: t?.emptyReloadMs?.boltHome ?? 1282,
-        rackPull: t?.emptyReloadMs?.rackPull ?? 1240,
-        rackPullSlideMs: t?.emptyReloadMs?.rackPullSlideMs ?? 140,
-        rackForwardZipMs: t?.emptyReloadMs?.rackForwardZipMs ?? 35,
-        rackRelease: t?.emptyReloadMs?.rackRelease ?? 1460,
-        complete: t?.emptyReloadMs?.complete ?? 1850,
+        magOut: t?.emptyReloadMs?.magOut ?? 38,
+        magIn: t?.emptyReloadMs?.magIn ?? 680,
+        magSeat: t?.emptyReloadMs?.magSeat ?? 732,
+        boltRelease: t?.emptyReloadMs?.boltRelease ?? 1120,
+        boltHome: t?.emptyReloadMs?.boltHome ?? 1154,
+        rackPull: t?.emptyReloadMs?.rackPull ?? 1120,
+        rackHammerCock: t?.emptyReloadMs?.rackHammerCock ?? 1175,
+        rackRear: t?.emptyReloadMs?.rackRear ?? 1280,
+        rackRelease: t?.emptyReloadMs?.rackRelease ?? 1405,
+        complete: t?.emptyReloadMs?.complete ?? 1700,
       },
       tacticalReloadMs: {
         magRelease: t?.tacticalReloadMs?.magRelease ?? 0,
-        magOut: t?.tacticalReloadMs?.magOut ?? 130,
-        magOutSlideMs: t?.tacticalReloadMs?.magOutSlideMs ?? 80,
+        magOut: t?.tacticalReloadMs?.magOut ?? 42,
         magIn: t?.tacticalReloadMs?.magIn ?? 720,
-        magInSlideMs: t?.tacticalReloadMs?.magInSlideMs ?? 90,
-        magSeat: t?.tacticalReloadMs?.magSeat ?? 980,
-        complete: t?.tacticalReloadMs?.complete ?? 1620,
+        magSeat: t?.tacticalReloadMs?.magSeat ?? 772,
+        complete: t?.tacticalReloadMs?.complete ?? 1360,
       },
       rackBoltMs: {
         pullStart: t?.rackBoltMs?.pullStart ?? 0,
-        pullSlideStart: t?.rackBoltMs?.pullSlideStart ?? 20,
-        pullSlideMs: t?.rackBoltMs?.pullSlideMs ?? 148,
-        railScrape: t?.rackBoltMs?.railScrape ?? 85,
-        pullRear: t?.rackBoltMs?.pullRear ?? 185,
-        forwardZipMs: t?.rackBoltMs?.forwardZipMs ?? 35,
-        releaseForward: t?.rackBoltMs?.releaseForward ?? 275,
+        hammerCock: t?.rackBoltMs?.hammerCock ?? 55,
+        pullRear: t?.rackBoltMs?.pullRear ?? 168,
+        releaseForward: t?.rackBoltMs?.releaseForward ?? 293,
         complete: t?.rackBoltMs?.complete ?? 420,
       },
       boltReleaseMs: {
         paddleSlap: t?.boltReleaseMs?.paddleSlap ?? 0,
-        boltZipMs: t?.boltReleaseMs?.boltZipMs ?? 35,
-        boltHome: t?.boltReleaseMs?.boltHome ?? 42,
+        boltHome: t?.boltReleaseMs?.boltHome ?? 34,
         complete: t?.boltReleaseMs?.complete ?? 180,
       },
       magEjectMs: {
         magRelease: t?.magEjectMs?.magRelease ?? 0,
-        magSlideMs: t?.magEjectMs?.magSlideMs ?? 80,
-        magOut: t?.magEjectMs?.magOut ?? 95,
-        complete: t?.magEjectMs?.complete ?? 340,
+        magOut: t?.magEjectMs?.magOut ?? 38,
+        magInsertSeat: t?.magEjectMs?.magInsertSeat ?? 52,
+        complete: t?.magEjectMs?.complete ?? 260,
       },
     };
-  }
-
-  /** Schedules a paired gate-on (`tag=0`) / gate-off (`tag=1`) metallic slide-scrape window. */
-  scheduleScrape(nodeId, startSample, durationMs, velocity, priority = PRIO_STATE) {
-    const durSamples = Math.max(1, this.msToSamples(durationMs));
-    this.scheduleEvent({
-      sample: startSample,
-      priority,
-      nodeId,
-      velocity,
-      tag: 0,
-    });
-    this.scheduleEvent({
-      sample: startSample + durSamples,
-      priority,
-      nodeId,
-      velocity: 0.0,
-      tag: 1,
-    });
   }
 
   /** Allocates an inactive slot in the fixed-size pending event pool (zero heap alloc). */
@@ -547,7 +519,13 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
                 sample: this.sampleClock,
                 priority: PRIO_MECH,
                 nodeId: "sear_exciter",
-                velocity: 0.38,
+                velocity: 0.52,
+              });
+              this.scheduleEvent({
+                sample: this.sampleClock + this.msToSamples(3.2),
+                priority: PRIO_MECH,
+                nodeId: "sear_exciter",
+                velocity: 0.22,
               });
               this.port.postMessage({
                 type: "fxEvent",
@@ -663,7 +641,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         sample: this.sampleClock,
         priority: PRIO_MECH,
         nodeId: "sear_exciter",
-        velocity: 0.22,
+        velocity: 0.3,
       });
       this.port.postMessage({
         type: "fxEvent",
@@ -678,7 +656,7 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         sample: this.sampleClock,
         priority: PRIO_MECH,
         nodeId: "sear_exciter",
-        velocity: 0.26,
+        velocity: 0.34,
       });
       this.port.postMessage({
         type: "fxEvent",
@@ -693,13 +671,13 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         sample: this.sampleClock,
         priority: PRIO_MECH,
         nodeId: "sear_exciter",
-        velocity: 0.74,
+        velocity: 0.9,
       });
       this.scheduleEvent({
-        sample: this.sampleClock + this.msToSamples(1.5),
+        sample: this.sampleClock + this.msToSamples(1.6),
         priority: PRIO_MECH,
         nodeId: "bolt_exciter",
-        velocity: 0.16,
+        velocity: 0.36,
       });
       this.port.postMessage({
         type: "fxEvent",
@@ -772,20 +750,13 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       this.scheduleSupersonicReflections(ignitionSample);
     }
 
-    // 4. Gas-key unlock & BCG rearward travel along anodized upper receiver rails.
+    // 4. Gas-key unlock & rearward bolt impulse.
     this.scheduleEvent({
       sample: atSample + this.msToSamples(kin.boltUnlockMs),
       priority: PRIO_MECH,
       nodeId: "bolt_exciter",
       velocity: 0.34 * velJitter,
     });
-    this.scheduleScrape(
-      "rail_scrape_env",
-      atSample + this.msToSamples(kin.boltUnlockMs + 1.5),
-      Math.max(12.0, kin.boltRearBottomMs - kin.boltUnlockMs - 3.0),
-      0.38 * velJitter,
-      PRIO_MECH
-    );
 
     // 5. BCG + buffer weight bottom-out + subtle damped AR-15 buffer spring sproing.
     this.scheduleEvent({
@@ -1026,185 +997,239 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       this.actionLock = "reloading_empty";
       this.postWeaponState();
 
-      // Stage 1: Crisp steel mag-release button click.
+      // Stage 1: Crisp steel mag-release button click + subtle magwell unseat.
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magRelease),
         priority: PRIO_STATE,
         nodeId: "sear_exciter",
-        velocity: 0.48,
+        velocity: 0.68,
         fxKind: "reloadStage",
         fxStrA: "empty",
         fxStrB: "mag_release",
       });
-
-      // Stage 2: Empty STANAG mag slides free down anodized aluminum magwell + light rattle.
       if (this.magInserted) {
-        this.scheduleScrape(
-          "mag_scrape_env",
-          t0 + this.msToSamples(Math.max(0, m.magOut - 10)),
-          m.magOutSlideMs,
-          0.74
-        );
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.magRelease + 2.2),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.16,
+        });
       }
+
+      // Stage 2: Clean hollow empty STANAG mag-clear drop knock (+38 ms).
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magOut),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: this.magInserted ? 0.42 : 0.14,
+        velocity: this.magInserted ? 0.44 : 0.14,
         actionCode: ACTION_RELOAD_MAG_OUT,
         fxKind: "reloadStage",
         fxStrA: "empty",
         fxStrB: "mag_out",
       });
 
-      // Stage 3: Fresh loaded 30-rd STANAG mag slides into forged magwell.
-      this.scheduleScrape(
-        "mag_scrape_env",
-        t0 + this.msToSamples(Math.max(0, m.magIn - 5)),
-        m.magInSlideMs,
-        0.88
-      );
+      // Stage 3: Fresh loaded STANAG magwell lip alignment tap ("k-").
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magIn),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: 0.36,
+        velocity: 0.42,
         actionCode: ACTION_RELOAD_MAG_IN,
         fxKind: "reloadStage",
         fxStrA: "empty",
         fxStrB: "mag_in",
       });
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magIn + m.magInSlideMs + 8),
+        sample: t0 + this.msToSamples(m.magIn + 3.5),
         priority: PRIO_MECH,
-        nodeId: "bolt_exciter",
-        velocity: 0.16,
+        nodeId: "sear_exciter",
+        velocity: 0.26,
       });
 
-      // Stage 4: Decisive loaded-mag palm slap/seat thwack + steel mag-catch latch snap.
+      // Stage 4: Decisive heavy hollow loaded-mag seat ("CHUCK!") + low BCG coupling + steel catch click.
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magSeat),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: 0.96,
+        velocity: 1.0,
         fxKind: "reloadStage",
         fxStrA: "empty",
         fxStrB: "mag_seat",
       });
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magSeat + 4),
-        priority: PRIO_MECH,
-        nodeId: "sear_exciter",
-        velocity: 0.54,
-      });
-      this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magSeat + 7),
+        sample: t0 + this.msToSamples(m.magSeat + 1.2),
         priority: PRIO_MECH,
         nodeId: "bolt_exciter",
-        velocity: 0.2,
+        velocity: 0.36,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magSeat + 5),
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.78,
       });
 
-      // Stage 5: Slap ping-pong bolt release (if locked open) OR rack charging handle (if closed empty).
+      // Stage 5: Slap ping-pong bolt release ("slap — CHAK!") OR rack charging handle ("ka-CHIK — CHAK!").
       if (this.boltLockedOpen) {
         this.scheduleEvent({
           sample: t0 + this.msToSamples(m.boltRelease),
           priority: PRIO_STATE,
           nodeId: "sear_exciter",
-          velocity: 0.66,
+          velocity: 0.82,
           fxKind: "reloadStage",
           fxStrA: "empty",
           fxStrB: "bolt_release",
         });
-        // Quick 35 ms BCG forward rail zip into battery.
-        this.scheduleScrape(
-          "rail_scrape_env",
-          t0 + this.msToSamples(m.boltRelease + 4),
-          m.boltZipMs,
-          0.86
-        );
-        // Heavy steel BCG battery slam + 7-lug lock tick + subtle damped buffer-spring sproing.
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.boltRelease + 2),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.18,
+        });
+        // Subtle top-round feed-lip strip tick 12 ms prior to battery lockup ("k-CHAK!").
+        const feedTickMs = Math.max(m.boltRelease + 10, m.boltHome - 12);
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.16,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs + 1.5),
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.24,
+        });
+        // Authoritative 2-stage forged-steel BCG slam (barrel extension + 7-lug cam-lock doublet) + tight buffer spring buzz.
         this.scheduleEvent({
           sample: t0 + this.msToSamples(m.boltHome),
           priority: PRIO_STATE,
           nodeId: "bolt_exciter",
-          velocity: 1.0,
+          velocity: 0.94,
           actionCode: ACTION_RELOAD_BOLT_RELEASE,
         });
         this.scheduleEvent({
-          sample: t0 + this.msToSamples(m.boltHome + 2),
+          sample: t0 + this.msToSamples(m.boltHome + 1.0),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.22,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.boltHome + 3.5),
+          priority: PRIO_MECH,
+          nodeId: "bolt_exciter",
+          velocity: 0.56,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.boltHome + 3.5),
           priority: PRIO_MECH,
           nodeId: "sear_exciter",
-          velocity: 0.38,
+          velocity: 0.74,
         });
         if (twangAmt > 0.01) {
           this.scheduleEvent({
-            sample: t0 + this.msToSamples(m.boltHome + 3),
+            sample: t0 + this.msToSamples(m.boltHome + 4.5),
             priority: PRIO_MECH,
             nodeId: "buffer_exciter",
-            velocity: 0.72 * twangAmt,
+            velocity: 0.74 * twangAmt,
           });
         }
       } else {
-        // Closed-bolt empty reload: unclip charging handle -> rearward rail slide -> stop -> forward zip -> slam.
+        // Closed-bolt empty reload: latch unclip -> subtle hammer-cock tick -> rear stop "CHIK!" -> forward slam "CHAK!".
         this.scheduleEvent({
           sample: t0 + this.msToSamples(m.rackPull),
           priority: PRIO_STATE,
           nodeId: "sear_exciter",
-          velocity: 0.46,
+          velocity: 0.62,
           fxKind: "reloadStage",
           fxStrA: "empty",
           fxStrB: "rack_pull",
         });
-        this.scheduleScrape(
-          "rail_scrape_env",
-          t0 + this.msToSamples(m.rackPull + 14),
-          m.rackPullSlideMs,
-          0.84
-        );
-        const rackRearMs = m.rackPull + 14 + m.rackPullSlideMs + 6;
         this.scheduleEvent({
-          sample: t0 + this.msToSamples(rackRearMs),
+          sample: t0 + this.msToSamples(m.rackHammerCock),
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.28,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackHammerCock + 1.8),
           priority: PRIO_MECH,
           nodeId: "bolt_exciter",
-          velocity: 0.68,
+          velocity: 0.15,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackRear),
+          priority: PRIO_MECH,
+          nodeId: "bolt_exciter",
+          velocity: 0.76,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackRear + 2.5),
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.5,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackRear + 3.0),
+          priority: PRIO_MECH,
+          nodeId: "bolt_exciter",
+          velocity: 0.3,
         });
         if (twangAmt > 0.01) {
           this.scheduleEvent({
-            sample: t0 + this.msToSamples(rackRearMs + 2),
+            sample: t0 + this.msToSamples(m.rackRear + 3.5),
             priority: PRIO_MECH,
             nodeId: "buffer_exciter",
-            velocity: 0.38 * twangAmt,
+            velocity: 0.34 * twangAmt,
           });
         }
-        const zipStartMs = Math.max(rackRearMs + 12, m.rackRelease - m.rackForwardZipMs - 2);
-        this.scheduleScrape(
-          "rail_scrape_env",
-          t0 + this.msToSamples(zipStartMs),
-          m.rackForwardZipMs,
-          0.9
-        );
+        const feedTickMs = Math.max(m.rackRear + 20, m.rackRelease - 12);
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.16,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs + 1.5),
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.24,
+        });
         this.scheduleEvent({
           sample: t0 + this.msToSamples(m.rackRelease),
           priority: PRIO_STATE,
           nodeId: "bolt_exciter",
-          velocity: 0.98,
+          velocity: 0.94,
           actionCode: ACTION_RELOAD_RACK_CHAMBER,
           fxKind: "reloadStage",
           fxStrA: "empty",
           fxStrB: "rack_release",
         });
         this.scheduleEvent({
-          sample: t0 + this.msToSamples(m.rackRelease + 2),
+          sample: t0 + this.msToSamples(m.rackRelease + 1.0),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.2,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackRelease + 3.5),
+          priority: PRIO_MECH,
+          nodeId: "bolt_exciter",
+          velocity: 0.54,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.rackRelease + 3.5),
           priority: PRIO_MECH,
           nodeId: "sear_exciter",
-          velocity: 0.36,
+          velocity: 0.72,
         });
         if (twangAmt > 0.01) {
           this.scheduleEvent({
-            sample: t0 + this.msToSamples(m.rackRelease + 3),
+            sample: t0 + this.msToSamples(m.rackRelease + 4.5),
             priority: PRIO_MECH,
             nodeId: "buffer_exciter",
-            velocity: 0.7 * twangAmt,
+            velocity: 0.72 * twangAmt,
           });
         }
       }
@@ -1228,65 +1253,65 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         sample: t0 + this.msToSamples(m.magRelease),
         priority: PRIO_STATE,
         nodeId: "sear_exciter",
-        velocity: 0.44,
+        velocity: 0.64,
         fxKind: "reloadStage",
         fxStrA: "tactical",
         fxStrB: "mag_release",
       });
       if (this.magInserted) {
-        this.scheduleScrape(
-          "mag_scrape_env",
-          t0 + this.msToSamples(Math.max(0, m.magOut - 10)),
-          m.magOutSlideMs,
-          0.68
-        );
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(m.magRelease + 2.2),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.15,
+        });
       }
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magOut),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: this.magInserted ? 0.38 : 0.14,
+        velocity: this.magInserted ? 0.42 : 0.14,
         actionCode: ACTION_RELOAD_MAG_OUT,
         fxKind: "reloadStage",
         fxStrA: "tactical",
         fxStrB: "mag_out",
       });
-      this.scheduleScrape(
-        "mag_scrape_env",
-        t0 + this.msToSamples(Math.max(0, m.magIn - 5)),
-        m.magInSlideMs,
-        0.85
-      );
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magIn),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: 0.35,
+        velocity: 0.42,
         actionCode: ACTION_RELOAD_MAG_IN,
         fxKind: "reloadStage",
         fxStrA: "tactical",
         fxStrB: "mag_in",
       });
       this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magIn + 3.5),
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.24,
+      });
+      this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magSeat),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: 0.94,
+        velocity: 0.98,
         fxKind: "reloadStage",
         fxStrA: "tactical",
         fxStrB: "mag_seat",
       });
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magSeat + 4),
-        priority: PRIO_MECH,
-        nodeId: "sear_exciter",
-        velocity: 0.52,
-      });
-      this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magSeat + 7),
+        sample: t0 + this.msToSamples(m.magSeat + 1.2),
         priority: PRIO_MECH,
         nodeId: "bolt_exciter",
-        velocity: 0.18,
+        velocity: 0.34,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magSeat + 5),
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.76,
       });
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.complete),
@@ -1310,23 +1335,29 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     const twangAmt = clampNumber(this.tuneState.bufferTwang, 0.0, 1.0, 0.65);
     const t0 = this.sampleClock;
 
-    // 1. Charging handle latch unclip.
+    // 1. Charging handle latch unclip click.
     this.scheduleEvent({
       sample: t0 + this.msToSamples(m.pullStart),
       priority: PRIO_STATE,
       nodeId: "sear_exciter",
-      velocity: 0.46,
+      velocity: 0.64,
       fxKind: "rackBolt",
       fxStrA: "pull",
     });
-    // 2. ~148 ms rearward charging-handle + BCG anodized rail slide-scrape.
-    this.scheduleScrape(
-      "rail_scrape_env",
-      t0 + this.msToSamples(m.pullSlideStart),
-      m.pullSlideMs,
-      0.86
-    );
-    // 3. Rear buffer stop steel clack (+ eject live round if chambered).
+    // 2. Quick subtle metallic hammer-cock tick (+48 ms) as BCG rides over hammer.
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.hammerCock),
+      priority: PRIO_MECH,
+      nodeId: "sear_exciter",
+      velocity: 0.28,
+    });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.hammerCock + 1.8),
+      priority: PRIO_MECH,
+      nodeId: "bolt_exciter",
+      velocity: 0.15,
+    });
+    // 3. Sharp rear buffer stop ("CHIK!") (+ eject live round if chambered).
     this.scheduleEvent({
       sample: t0 + this.msToSamples(m.pullRear),
       priority: PRIO_STATE,
@@ -1336,46 +1367,78 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       fxKind: "rackBolt",
       fxStrA: "rear",
     });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.pullRear + 2.5),
+      priority: PRIO_MECH,
+      nodeId: "sear_exciter",
+      velocity: 0.5,
+    });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.pullRear + 3.0),
+      priority: PRIO_MECH,
+      nodeId: "bolt_exciter",
+      velocity: 0.3,
+    });
     if (twangAmt > 0.01) {
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.pullRear + 2),
+        sample: t0 + this.msToSamples(m.pullRear + 3.5),
         priority: PRIO_MECH,
         nodeId: "buffer_exciter",
-        velocity: 0.45 * twangAmt,
+        velocity: 0.36 * twangAmt,
       });
     }
 
-    // 4. ~35 ms forward BCG rail zip into battery.
-    const zipStartMs = Math.max(m.pullRear + 15, m.releaseForward - m.forwardZipMs - 2);
-    this.scheduleScrape(
-      "rail_scrape_env",
-      t0 + this.msToSamples(zipStartMs),
-      m.forwardZipMs,
-      0.92
-    );
+    // 4. Optional top-round feed-lip micro-tick right before forward battery slam.
+    if (this.magInserted && this.magRounds > 0) {
+      const feedTickMs = Math.max(m.pullRear + 20, m.releaseForward - 12);
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(feedTickMs),
+        priority: PRIO_MECH,
+        nodeId: "mag_exciter",
+        velocity: 0.16,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(feedTickMs + 1.5),
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.24,
+      });
+    }
 
-    // 5. Heavy steel bolt battery slam + 7-lug lock tick + subtle damped buffer-spring sproing.
+    // 5. Heavy 2-stage forged-steel forward BCG slam ("CHAK!") + 7-lug lock tick + tight buffer spring buzz.
     this.scheduleEvent({
       sample: t0 + this.msToSamples(m.releaseForward),
       priority: PRIO_STATE,
       nodeId: "bolt_exciter",
-      velocity: 0.98,
+      velocity: 0.94,
       actionCode: ACTION_RACK_FORWARD,
       fxKind: "rackBolt",
       fxStrA: "release",
     });
     this.scheduleEvent({
-      sample: t0 + this.msToSamples(m.releaseForward + 2),
+      sample: t0 + this.msToSamples(m.releaseForward + 1.0),
+      priority: PRIO_MECH,
+      nodeId: "mag_exciter",
+      velocity: 0.22,
+    });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.releaseForward + 3.5),
+      priority: PRIO_MECH,
+      nodeId: "bolt_exciter",
+      velocity: 0.56,
+    });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.releaseForward + 3.5),
       priority: PRIO_MECH,
       nodeId: "sear_exciter",
-      velocity: 0.36,
+      velocity: 0.74,
     });
     if (twangAmt > 0.01) {
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.releaseForward + 3),
+        sample: t0 + this.msToSamples(m.releaseForward + 4.5),
         priority: PRIO_MECH,
         nodeId: "buffer_exciter",
-        velocity: 0.72 * twangAmt,
+        velocity: 0.74 * twangAmt,
       });
     }
 
@@ -1403,35 +1466,61 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
       sample: t0 + this.msToSamples(m.paddleSlap),
       priority: PRIO_STATE,
       nodeId: "sear_exciter",
-      velocity: 0.64,
+      velocity: 0.82,
       fxKind: "boltRelease",
       fxA: wasLocked ? 1 : 0,
     });
+    this.scheduleEvent({
+      sample: t0 + this.msToSamples(m.paddleSlap + 2),
+      priority: PRIO_MECH,
+      nodeId: "mag_exciter",
+      velocity: 0.18,
+    });
 
     if (wasLocked) {
-      // Quick 35 ms BCG forward zip into heavy battery slam.
-      this.scheduleScrape(
-        "rail_scrape_env",
-        t0 + this.msToSamples(m.paddleSlap + 4),
-        m.boltZipMs,
-        0.86
-      );
+      if (this.magInserted && this.magRounds > 0) {
+        const feedTickMs = Math.max(m.paddleSlap + 10, m.boltHome - 12);
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs),
+          priority: PRIO_MECH,
+          nodeId: "mag_exciter",
+          velocity: 0.16,
+        });
+        this.scheduleEvent({
+          sample: t0 + this.msToSamples(feedTickMs + 1.5),
+          priority: PRIO_MECH,
+          nodeId: "sear_exciter",
+          velocity: 0.24,
+        });
+      }
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.boltHome),
         priority: PRIO_STATE,
         nodeId: "bolt_exciter",
-        velocity: 1.0,
+        velocity: 0.94,
         actionCode: ACTION_BOLT_REL_HOME,
       });
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.boltHome + 2),
+        sample: t0 + this.msToSamples(m.boltHome + 1.0),
+        priority: PRIO_MECH,
+        nodeId: "mag_exciter",
+        velocity: 0.22,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.boltHome + 3.5),
+        priority: PRIO_MECH,
+        nodeId: "bolt_exciter",
+        velocity: 0.56,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.boltHome + 3.5),
         priority: PRIO_MECH,
         nodeId: "sear_exciter",
-        velocity: 0.36,
+        velocity: 0.74,
       });
       if (twangAmt > 0.01) {
         this.scheduleEvent({
-          sample: t0 + this.msToSamples(m.boltHome + 3),
+          sample: t0 + this.msToSamples(m.boltHome + 4.5),
           priority: PRIO_MECH,
           nodeId: "buffer_exciter",
           velocity: 0.74 * twangAmt,
@@ -1456,19 +1545,19 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
     const t0 = this.sampleClock;
 
     if (this.magInserted) {
-      // Ejecting magazine: mag-release click -> magwell drop slide-scrape + light clearance rattle.
+      // Ejecting magazine: mag-release click -> clean hollow mag-clear drop knock.
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magRelease),
         priority: PRIO_STATE,
         nodeId: "sear_exciter",
-        velocity: 0.46,
+        velocity: 0.66,
       });
-      this.scheduleScrape(
-        "mag_scrape_env",
-        t0 + this.msToSamples(Math.max(0, m.magOut - 12)),
-        m.magSlideMs,
-        0.76
-      );
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magRelease + 2.2),
+        priority: PRIO_MECH,
+        nodeId: "mag_exciter",
+        velocity: 0.15,
+      });
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magOut),
         priority: PRIO_STATE,
@@ -1479,33 +1568,39 @@ class PhysfxFirearmProcessor extends AudioWorkletProcessor {
         fxStrA: "ejected",
       });
     } else {
-      // Inserting magazine: guide-in slide-scrape -> decisive loaded-mag seat thwack + latch snap.
+      // Inserting magazine: magwell lip alignment tap ("k-") -> heavy hollow seat ("CHUCK!") + latch click.
       this.scheduleEvent({
         sample: t0 + this.msToSamples(m.magRelease),
         priority: PRIO_MECH,
         nodeId: "mag_exciter",
-        velocity: 0.3,
+        velocity: 0.42,
       });
-      this.scheduleScrape(
-        "mag_scrape_env",
-        t0 + this.msToSamples(m.magRelease + 4),
-        m.magSlideMs,
-        0.86
-      );
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magOut),
+        sample: t0 + this.msToSamples(m.magRelease + 3.5),
+        priority: PRIO_MECH,
+        nodeId: "sear_exciter",
+        velocity: 0.26,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magInsertSeat),
         priority: PRIO_STATE,
         nodeId: "mag_exciter",
-        velocity: 0.94,
+        velocity: 0.98,
         actionCode: ACTION_MAG_EJECT_TOGGLE,
         fxKind: "magEject",
         fxStrA: "inserted",
       });
       this.scheduleEvent({
-        sample: t0 + this.msToSamples(m.magOut + 4),
+        sample: t0 + this.msToSamples(m.magInsertSeat + 1.2),
+        priority: PRIO_MECH,
+        nodeId: "bolt_exciter",
+        velocity: 0.34,
+      });
+      this.scheduleEvent({
+        sample: t0 + this.msToSamples(m.magInsertSeat + 5),
         priority: PRIO_MECH,
         nodeId: "sear_exciter",
-        velocity: 0.52,
+        velocity: 0.76,
       });
     }
 

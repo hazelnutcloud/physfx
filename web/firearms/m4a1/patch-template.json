@@ -3,7 +3,7 @@
   "meta": {
     "name": "m4a1_556_carbine",
     "category": "weapon.firearm",
-    "description": "Multi-layer physical M4A1 5.56x45mm NATO procedural firearm patch with FirearmBlast (precursor, uncorking shock, barrel tube resonance, A2/brake/suppressor + O2 FRP, port pop), BallisticNWave direct downrange crack/whiz + terrain-reflected outdoor supersonic Mach-cone crack tail, heavily damped forged-steel BCG/receiver + loaded STANAG mag + dual anodized rail/magwell slide-scrape friction + tight AR-15 buffer coil foley, crisp 5.56 brass floor clinks, 5 acoustic spaces, and high-headroom GameFeelMaster."
+    "description": "Multi-layer physical M4A1 5.56x45mm NATO procedural firearm patch with FirearmBlast (precursor, uncorking shock, barrel tube resonance, A2/brake/suppressor + O2 FRP, port pop), BallisticNWave direct downrange crack/whiz + terrain-reflected outdoor supersonic Mach-cone crack tail, solid forged-steel BCG/receiver + hollow loaded STANAG mag + tight AR-15 buffer coil foley, crisp 5.56 brass floor clinks, 5 acoustic spaces, and high-headroom GameFeelMaster."
   },
   "render": {
     "sample_rate": 48000,
@@ -299,9 +299,9 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": 4.4,
-        "contact_hardness": 0.98,
-        "roughness": 0.24
+        "impact_velocity_mps": 4.8,
+        "contact_hardness": 0.99,
+        "roughness": 0.22
       }
     },
     "receiver_body": {
@@ -311,157 +311,157 @@
         "mode_count": 24,
         "modes": [
           {
-            "freq_hz": 162,
-            "gain": 0.0382,
-            "t60_s": 0.026,
-            "shape_pos": 0.64
+            "freq_hz": 312,
+            "gain": 0.17,
+            "t60_s": 0.029,
+            "shape_pos": 0.645
           },
           {
-            "freq_hz": 219,
-            "gain": 0.0419,
-            "t60_s": 0.024,
+            "freq_hz": 416,
+            "gain": 0.2,
+            "t60_s": 0.026,
             "shape_pos": 0.29
           },
           {
-            "freq_hz": 284,
-            "gain": 0.0455,
-            "t60_s": 0.022,
+            "freq_hz": 542,
+            "gain": 0.23,
+            "t60_s": 0.024,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 348,
-            "gain": 0.0473,
-            "t60_s": 0.02,
-            "shape_pos": 0.58
+            "freq_hz": 694,
+            "gain": 0.26,
+            "t60_s": 0.022,
+            "shape_pos": 0.575
           },
           {
-            "freq_hz": 417,
-            "gain": 0.0491,
-            "t60_s": 0.019,
+            "freq_hz": 864,
+            "gain": 0.29,
+            "t60_s": 0.02,
             "shape_pos": 0.22
           },
           {
-            "freq_hz": 486,
-            "gain": 0.051,
-            "t60_s": 0.018,
-            "shape_pos": 0.86
+            "freq_hz": 1062,
+            "gain": 0.33,
+            "t60_s": 0.019,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1145,
-            "gain": 0.1593,
-            "t60_s": 0.016,
+            "freq_hz": 1750,
+            "gain": 0.54,
+            "t60_s": 0.025,
             "shape_pos": 0.51
           },
           {
-            "freq_hz": 1318,
-            "gain": 0.1684,
-            "t60_s": 0.015,
+            "freq_hz": 1995,
+            "gain": 0.6,
+            "t60_s": 0.024,
             "shape_pos": 0.15
           },
           {
-            "freq_hz": 1530,
-            "gain": 0.1866,
-            "t60_s": 0.014,
-            "shape_pos": 0.8
+            "freq_hz": 2265,
+            "gain": 0.68,
+            "t60_s": 0.023,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1775,
-            "gain": 0.1957,
-            "t60_s": 0.0135,
+            "freq_hz": 2550,
+            "gain": 0.76,
+            "t60_s": 0.022,
             "shape_pos": 0.44
           },
           {
-            "freq_hz": 2040,
-            "gain": 0.2139,
-            "t60_s": 0.013,
-            "shape_pos": 0.95
+            "freq_hz": 2855,
+            "gain": 0.82,
+            "t60_s": 0.021,
+            "shape_pos": 0.085
           },
           {
-            "freq_hz": 2310,
-            "gain": 0.2184,
-            "t60_s": 0.012,
-            "shape_pos": 0.73
+            "freq_hz": 3175,
+            "gain": 0.86,
+            "t60_s": 0.0195,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 2595,
-            "gain": 0.223,
-            "t60_s": 0.011,
+            "freq_hz": 3520,
+            "gain": 0.88,
+            "t60_s": 0.0185,
             "shape_pos": 0.37
           },
           {
-            "freq_hz": 2905,
-            "gain": 0.2275,
+            "freq_hz": 3885,
+            "gain": 0.88,
+            "t60_s": 0.0175,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 4270,
+            "gain": 0.88,
+            "t60_s": 0.0165,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 4675,
+            "gain": 0.86,
+            "t60_s": 0.0155,
+            "shape_pos": 0.305
+          },
+          {
+            "freq_hz": 5105,
+            "gain": 0.84,
+            "t60_s": 0.015,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 5560,
+            "gain": 0.82,
+            "t60_s": 0.0145,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 6090,
+            "gain": 0.82,
+            "t60_s": 0.0135,
+            "shape_pos": 0.235
+          },
+          {
+            "freq_hz": 6690,
+            "gain": 0.84,
+            "t60_s": 0.0125,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 7350,
+            "gain": 0.84,
+            "t60_s": 0.0115,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 8050,
+            "gain": 0.8,
             "t60_s": 0.0105,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 3195,
-            "gain": 0.2321,
-            "t60_s": 0.0095,
-            "shape_pos": 0.66
-          },
-          {
-            "freq_hz": 3485,
-            "gain": 0.2366,
-            "t60_s": 0.0088,
-            "shape_pos": 0.3
-          },
-          {
-            "freq_hz": 3770,
-            "gain": 0.2412,
-            "t60_s": 0.008,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 4590,
-            "gain": 0.2639,
-            "t60_s": 0.009,
-            "shape_pos": 0.59
-          },
-          {
-            "freq_hz": 5260,
-            "gain": 0.2821,
-            "t60_s": 0.008,
-            "shape_pos": 0.24
-          },
-          {
-            "freq_hz": 5985,
-            "gain": 0.2912,
-            "t60_s": 0.0072,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 6790,
-            "gain": 0.2912,
-            "t60_s": 0.0064,
-            "shape_pos": 0.52
-          },
-          {
-            "freq_hz": 7640,
-            "gain": 0.273,
-            "t60_s": 0.0056,
             "shape_pos": 0.17
           },
           {
-            "freq_hz": 8510,
-            "gain": 0.2457,
-            "t60_s": 0.0048,
-            "shape_pos": 0.81
+            "freq_hz": 8770,
+            "gain": 0.74,
+            "t60_s": 0.0098,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 9340,
-            "gain": 0.2093,
-            "t60_s": 0.004,
-            "shape_pos": 0.46
+            "freq_hz": 9460,
+            "gain": 0.66,
+            "t60_s": 0.009,
+            "shape_pos": 0.95
           }
         ]
       },
       "params": {
         "size_scale": "0.84 + 0.32 * macros.bolt_weight",
         "damping_scale": "0.78 + 0.70 * macros.bolt_damping",
-        "inharmonicity": 0.24,
+        "inharmonicity": 0,
         "strike_position": 0.34,
-        "residual_mix": 0.94
+        "residual_mix": 0.24
       }
     },
     "bolt_exciter": {
@@ -471,192 +471,210 @@
       },
       "params": {
         "impact_velocity_mps": 6.4,
-        "contact_hardness": 0.94,
-        "roughness": 0.3
+        "contact_hardness": 0.965,
+        "roughness": 0.28
       }
     },
     "bolt_body": {
       "type": "ModalBank",
       "config": {
         "material": "steel",
-        "mode_count": 28,
+        "mode_count": 31,
         "modes": [
           {
-            "freq_hz": 108,
-            "gain": 0.078,
-            "t60_s": 0.044,
+            "freq_hz": 146,
+            "gain": 0.25,
+            "t60_s": 0.056,
             "shape_pos": 0.6
           },
           {
-            "freq_hz": 137,
-            "gain": 0.0832,
-            "t60_s": 0.041,
+            "freq_hz": 190,
+            "gain": 0.3,
+            "t60_s": 0.052,
             "shape_pos": 0.2
           },
           {
-            "freq_hz": 171,
-            "gain": 0.0884,
-            "t60_s": 0.038,
-            "shape_pos": 0.8
-          },
-          {
-            "freq_hz": 207,
-            "gain": 0.0919,
-            "t60_s": 0.036,
-            "shape_pos": 0.4
-          },
-          {
-            "freq_hz": 246,
-            "gain": 0.0936,
-            "t60_s": 0.034,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 288,
-            "gain": 0.0953,
-            "t60_s": 0.032,
-            "shape_pos": 0.59
-          },
-          {
-            "freq_hz": 333,
-            "gain": 0.097,
-            "t60_s": 0.03,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 378,
-            "gain": 0.0988,
-            "t60_s": 0.028,
-            "shape_pos": 0.79
-          },
-          {
-            "freq_hz": 665,
-            "gain": 0.1603,
-            "t60_s": 0.024,
-            "shape_pos": 0.39
-          },
-          {
-            "freq_hz": 788,
-            "gain": 0.169,
-            "t60_s": 0.023,
+            "freq_hz": 242,
+            "gain": 0.34,
+            "t60_s": 0.049,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 935,
-            "gain": 0.182,
+            "freq_hz": 304,
+            "gain": 0.36,
+            "t60_s": 0.046,
+            "shape_pos": 0.395
+          },
+          {
+            "freq_hz": 376,
+            "gain": 0.36,
+            "t60_s": 0.043,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 458,
+            "gain": 0.35,
+            "t60_s": 0.04,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 552,
+            "gain": 0.35,
+            "t60_s": 0.038,
+            "shape_pos": 0.195
+          },
+          {
+            "freq_hz": 660,
+            "gain": 0.36,
+            "t60_s": 0.036,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1085,
+            "gain": 0.52,
+            "t60_s": 0.042,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1245,
+            "gain": 0.58,
+            "t60_s": 0.04,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1420,
+            "gain": 0.66,
+            "t60_s": 0.038,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 1610,
+            "gain": 0.72,
+            "t60_s": 0.036,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1815,
+            "gain": 0.78,
+            "t60_s": 0.0345,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2035,
+            "gain": 0.82,
+            "t60_s": 0.033,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 2270,
+            "gain": 0.84,
+            "t60_s": 0.031,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 2515,
+            "gain": 0.84,
+            "t60_s": 0.0295,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2775,
+            "gain": 0.84,
+            "t60_s": 0.028,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 3045,
+            "gain": 0.82,
+            "t60_s": 0.027,
+            "shape_pos": 0.78
+          },
+          {
+            "freq_hz": 3325,
+            "gain": 0.8,
+            "t60_s": 0.026,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 3615,
+            "gain": 0.78,
+            "t60_s": 0.025,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 3910,
+            "gain": 0.76,
+            "t60_s": 0.024,
+            "shape_pos": 0.58
+          },
+          {
+            "freq_hz": 4215,
+            "gain": 0.74,
+            "t60_s": 0.023,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 4530,
+            "gain": 0.72,
             "t60_s": 0.022,
-            "shape_pos": 0.59
+            "shape_pos": 0.775
           },
           {
-            "freq_hz": 1102,
-            "gain": 0.1906,
-            "t60_s": 0.021,
-            "shape_pos": 0.19
+            "freq_hz": 4910,
+            "gain": 0.78,
+            "t60_s": 0.0195,
+            "shape_pos": 0.375
           },
           {
-            "freq_hz": 1288,
-            "gain": 0.1993,
-            "t60_s": 0.02,
-            "shape_pos": 0.79
-          },
-          {
-            "freq_hz": 1492,
-            "gain": 0.208,
-            "t60_s": 0.019,
-            "shape_pos": 0.39
-          },
-          {
-            "freq_hz": 1718,
-            "gain": 0.2123,
+            "freq_hz": 5380,
+            "gain": 0.82,
             "t60_s": 0.018,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 1948,
-            "gain": 0.2166,
-            "t60_s": 0.017,
-            "shape_pos": 0.58
+            "freq_hz": 5880,
+            "gain": 0.84,
+            "t60_s": 0.0165,
+            "shape_pos": 0.575
           },
           {
-            "freq_hz": 2185,
-            "gain": 0.221,
-            "t60_s": 0.016,
-            "shape_pos": 0.18
+            "freq_hz": 6410,
+            "gain": 0.84,
+            "t60_s": 0.0155,
+            "shape_pos": 0.175
           },
           {
-            "freq_hz": 2420,
-            "gain": 0.221,
-            "t60_s": 0.015,
-            "shape_pos": 0.78
-          },
-          {
-            "freq_hz": 2655,
-            "gain": 0.221,
+            "freq_hz": 6970,
+            "gain": 0.82,
             "t60_s": 0.0145,
-            "shape_pos": 0.38
+            "shape_pos": 0.77
           },
           {
-            "freq_hz": 2880,
-            "gain": 0.221,
-            "t60_s": 0.014,
-            "shape_pos": 0.95
+            "freq_hz": 7560,
+            "gain": 0.78,
+            "t60_s": 0.0135,
+            "shape_pos": 0.37
           },
           {
-            "freq_hz": 3565,
-            "gain": 0.2426,
-            "t60_s": 0.013,
-            "shape_pos": 0.58
-          },
-          {
-            "freq_hz": 4190,
-            "gain": 0.2556,
-            "t60_s": 0.012,
-            "shape_pos": 0.95
-          },
-          {
-            "freq_hz": 4870,
-            "gain": 0.26,
-            "t60_s": 0.011,
-            "shape_pos": 0.78
-          },
-          {
-            "freq_hz": 5610,
-            "gain": 0.2556,
-            "t60_s": 0.0095,
-            "shape_pos": 0.38
-          },
-          {
-            "freq_hz": 6385,
-            "gain": 0.2426,
-            "t60_s": 0.0085,
+            "freq_hz": 8180,
+            "gain": 0.72,
+            "t60_s": 0.0125,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 7165,
-            "gain": 0.2253,
-            "t60_s": 0.0075,
+            "freq_hz": 8820,
+            "gain": 0.64,
+            "t60_s": 0.0115,
             "shape_pos": 0.57
-          },
-          {
-            "freq_hz": 7955,
-            "gain": 0.2036,
-            "t60_s": 0.0068,
-            "shape_pos": 0.17
-          },
-          {
-            "freq_hz": 8745,
-            "gain": 0.1776,
-            "t60_s": 0.006,
-            "shape_pos": 0.77
           }
         ]
       },
       "params": {
         "size_scale": "0.84 + 0.32 * macros.bolt_weight",
         "damping_scale": "0.78 + 0.70 * macros.bolt_damping",
-        "inharmonicity": 0.26,
+        "inharmonicity": 0,
         "strike_position": 0.39,
-        "residual_mix": 0.96
+        "residual_mix": 0.28
       }
     },
     "buffer_exciter": {
@@ -665,121 +683,127 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": "0.05 + 4.8 * macros.buffer_twang",
-        "contact_hardness": 0.82,
-        "roughness": 0.3
+        "impact_velocity_mps": "0.05 + 4.4 * macros.buffer_twang",
+        "contact_hardness": 0.91,
+        "roughness": 0.26
       }
     },
     "buffer_spring": {
       "type": "ModalBank",
       "config": {
         "material": "steel",
-        "mode_count": 16,
+        "mode_count": 17,
         "modes": [
           {
-            "freq_hz": 196,
-            "gain": 0.2745,
-            "t60_s": 0.105,
+            "freq_hz": 192,
+            "gain": 0.3,
+            "t60_s": 0.102,
             "shape_pos": 0.69
           },
           {
-            "freq_hz": 218,
-            "gain": 0.3007,
-            "t60_s": 0.102,
+            "freq_hz": 216,
+            "gain": 0.34,
+            "t60_s": 0.098,
             "shape_pos": 0.38
           },
           {
-            "freq_hz": 247,
-            "gain": 0.2876,
-            "t60_s": 0.098,
-            "shape_pos": 0.07
-          },
-          {
-            "freq_hz": 271,
-            "gain": 0.2745,
+            "freq_hz": 242,
+            "gain": 0.38,
             "t60_s": 0.094,
-            "shape_pos": 0.76
+            "shape_pos": 0.065
           },
           {
-            "freq_hz": 304,
-            "gain": 0.2614,
+            "freq_hz": 269,
+            "gain": 0.38,
             "t60_s": 0.09,
-            "shape_pos": 0.44
+            "shape_pos": 0.755
           },
           {
-            "freq_hz": 332,
-            "gain": 0.2484,
+            "freq_hz": 298,
+            "gain": 0.36,
             "t60_s": 0.086,
-            "shape_pos": 0.95
+            "shape_pos": 0.445
           },
           {
-            "freq_hz": 368,
-            "gain": 0.2222,
+            "freq_hz": 330,
+            "gain": 0.34,
             "t60_s": 0.082,
-            "shape_pos": 0.05
+            "shape_pos": 0.135
           },
           {
-            "freq_hz": 401,
-            "gain": 0.2092,
+            "freq_hz": 363,
+            "gain": 0.32,
             "t60_s": 0.079,
+            "shape_pos": 0.825
+          },
+          {
+            "freq_hz": 397,
+            "gain": 0.3,
+            "t60_s": 0.076,
             "shape_pos": 0.51
           },
           {
-            "freq_hz": 434,
-            "gain": 0.1961,
-            "t60_s": 0.075,
+            "freq_hz": 424,
+            "gain": 0.28,
+            "t60_s": 0.074,
             "shape_pos": 0.2
           },
           {
-            "freq_hz": 925,
-            "gain": 0.2353,
-            "t60_s": 0.05,
+            "freq_hz": 442,
+            "gain": 0.26,
+            "t60_s": 0.072,
             "shape_pos": 0.89
           },
           {
-            "freq_hz": 1185,
-            "gain": 0.2484,
-            "t60_s": 0.044,
+            "freq_hz": 835,
+            "gain": 0.36,
+            "t60_s": 0.05,
             "shape_pos": 0.58
           },
           {
-            "freq_hz": 1495,
-            "gain": 0.2614,
-            "t60_s": 0.039,
+            "freq_hz": 1065,
+            "gain": 0.4,
+            "t60_s": 0.045,
             "shape_pos": 0.27
           },
           {
-            "freq_hz": 1845,
-            "gain": 0.2614,
-            "t60_s": 0.034,
-            "shape_pos": 0.05
-          },
-          {
-            "freq_hz": 2215,
-            "gain": 0.2484,
-            "t60_s": 0.029,
-            "shape_pos": 0.65
-          },
-          {
-            "freq_hz": 2595,
-            "gain": 0.2353,
-            "t60_s": 0.025,
-            "shape_pos": 0.33
-          },
-          {
-            "freq_hz": 2965,
-            "gain": 0.2092,
-            "t60_s": 0.022,
+            "freq_hz": 1315,
+            "gain": 0.42,
+            "t60_s": 0.041,
             "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 1590,
+            "gain": 0.42,
+            "t60_s": 0.037,
+            "shape_pos": 0.645
+          },
+          {
+            "freq_hz": 1885,
+            "gain": 0.4,
+            "t60_s": 0.033,
+            "shape_pos": 0.335
+          },
+          {
+            "freq_hz": 2195,
+            "gain": 0.36,
+            "t60_s": 0.03,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 2510,
+            "gain": 0.32,
+            "t60_s": 0.027,
+            "shape_pos": 0.715
           }
         ]
       },
       "params": {
         "size_scale": 1,
         "damping_scale": "1.60 - 0.72 * macros.buffer_twang",
-        "inharmonicity": 0.18,
+        "inharmonicity": 0,
         "strike_position": 0.29,
-        "residual_mix": 0.45
+        "residual_mix": 0.16
       }
     },
     "mag_exciter": {
@@ -788,261 +812,187 @@
         "exciter_mode": "Impact"
       },
       "params": {
-        "impact_velocity_mps": 5,
-        "contact_hardness": 0.88,
-        "roughness": 0.42
+        "impact_velocity_mps": 5.2,
+        "contact_hardness": 0.935,
+        "roughness": 0.3
       }
     },
     "mag_body": {
       "type": "ModalBank",
       "config": {
         "material": "aluminum",
-        "mode_count": 24,
+        "mode_count": 27,
         "modes": [
           {
-            "freq_hz": 118,
-            "gain": 0.1194,
-            "t60_s": 0.036,
-            "shape_pos": 0.63
+            "freq_hz": 182,
+            "gain": 0.28,
+            "t60_s": 0.046,
+            "shape_pos": 0.625
           },
           {
-            "freq_hz": 155,
-            "gain": 0.126,
-            "t60_s": 0.034,
+            "freq_hz": 232,
+            "gain": 0.36,
+            "t60_s": 0.044,
             "shape_pos": 0.25
           },
           {
-            "freq_hz": 199,
-            "gain": 0.1299,
-            "t60_s": 0.031,
+            "freq_hz": 288,
+            "gain": 0.44,
+            "t60_s": 0.042,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 248,
-            "gain": 0.1318,
-            "t60_s": 0.029,
-            "shape_pos": 0.5
+            "freq_hz": 354,
+            "gain": 0.47,
+            "t60_s": 0.04,
+            "shape_pos": 0.505
           },
           {
-            "freq_hz": 301,
-            "gain": 0.1337,
-            "t60_s": 0.026,
-            "shape_pos": 0.95
+            "freq_hz": 428,
+            "gain": 0.46,
+            "t60_s": 0.038,
+            "shape_pos": 0.13
           },
           {
-            "freq_hz": 357,
-            "gain": 0.1337,
-            "t60_s": 0.024,
-            "shape_pos": 0.76
+            "freq_hz": 512,
+            "gain": 0.45,
+            "t60_s": 0.036,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 415,
-            "gain": 0.1318,
-            "t60_s": 0.022,
+            "freq_hz": 606,
+            "gain": 0.44,
+            "t60_s": 0.0345,
             "shape_pos": 0.38
           },
           {
-            "freq_hz": 870,
-            "gain": 0.1862,
-            "t60_s": 0.019,
+            "freq_hz": 710,
+            "gain": 0.44,
+            "t60_s": 0.033,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 1048,
-            "gain": 0.1957,
-            "t60_s": 0.018,
-            "shape_pos": 0.63
+            "freq_hz": 826,
+            "gain": 0.45,
+            "t60_s": 0.032,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1240,
-            "gain": 0.2101,
-            "t60_s": 0.017,
+            "freq_hz": 1210,
+            "gain": 0.56,
+            "t60_s": 0.03,
             "shape_pos": 0.26
           },
           {
-            "freq_hz": 1465,
-            "gain": 0.2196,
-            "t60_s": 0.016,
-            "shape_pos": 0.89
+            "freq_hz": 1405,
+            "gain": 0.62,
+            "t60_s": 0.0285,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1720,
-            "gain": 0.2244,
-            "t60_s": 0.015,
-            "shape_pos": 0.51
+            "freq_hz": 1620,
+            "gain": 0.68,
+            "t60_s": 0.027,
+            "shape_pos": 0.05
           },
           {
-            "freq_hz": 1990,
-            "gain": 0.2292,
-            "t60_s": 0.014,
+            "freq_hz": 1855,
+            "gain": 0.72,
+            "t60_s": 0.026,
+            "shape_pos": 0.14
+          },
+          {
+            "freq_hz": 2105,
+            "gain": 0.74,
+            "t60_s": 0.0245,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2370,
+            "gain": 0.74,
+            "t60_s": 0.0235,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 2275,
-            "gain": 0.2339,
+            "freq_hz": 2650,
+            "gain": 0.72,
+            "t60_s": 0.0225,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 2945,
+            "gain": 0.7,
+            "t60_s": 0.0215,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 3255,
+            "gain": 0.68,
+            "t60_s": 0.0205,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 3575,
+            "gain": 0.66,
+            "t60_s": 0.0195,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 3905,
+            "gain": 0.64,
+            "t60_s": 0.0185,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 4235,
+            "gain": 0.62,
+            "t60_s": 0.0175,
+            "shape_pos": 0.95
+          },
+          {
+            "freq_hz": 4660,
+            "gain": 0.72,
+            "t60_s": 0.014,
+            "shape_pos": 0.05
+          },
+          {
+            "freq_hz": 5200,
+            "gain": 0.74,
             "t60_s": 0.013,
-            "shape_pos": 0.76
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 2565,
-            "gain": 0.2339,
+            "freq_hz": 5770,
+            "gain": 0.74,
             "t60_s": 0.012,
-            "shape_pos": 0.39
+            "shape_pos": 0.95
           },
           {
-            "freq_hz": 2870,
-            "gain": 0.2339,
+            "freq_hz": 6360,
+            "gain": 0.7,
             "t60_s": 0.011,
             "shape_pos": 0.05
           },
           {
-            "freq_hz": 3180,
-            "gain": 0.2292,
+            "freq_hz": 6980,
+            "gain": 0.64,
             "t60_s": 0.01,
-            "shape_pos": 0.64
-          },
-          {
-            "freq_hz": 4265,
-            "gain": 0.253,
-            "t60_s": 0.0095,
-            "shape_pos": 0.27
-          },
-          {
-            "freq_hz": 4835,
-            "gain": 0.2626,
-            "t60_s": 0.0085,
-            "shape_pos": 0.89
-          },
-          {
-            "freq_hz": 5430,
-            "gain": 0.2626,
-            "t60_s": 0.0078,
-            "shape_pos": 0.52
-          },
-          {
-            "freq_hz": 6050,
-            "gain": 0.253,
-            "t60_s": 0.007,
             "shape_pos": 0.95
           },
           {
-            "freq_hz": 6690,
-            "gain": 0.2339,
-            "t60_s": 0.0062,
-            "shape_pos": 0.77
-          },
-          {
-            "freq_hz": 7320,
-            "gain": 0.2101,
-            "t60_s": 0.0056,
-            "shape_pos": 0.4
-          },
-          {
-            "freq_hz": 7945,
-            "gain": 0.1814,
-            "t60_s": 0.005,
-            "shape_pos": 0.05
+            "freq_hz": 7640,
+            "gain": 0.56,
+            "t60_s": 0.009,
+            "shape_pos": 0.9
           }
         ]
       },
       "params": {
         "size_scale": 1,
         "damping_scale": 1,
-        "inharmonicity": 0.22,
+        "inharmonicity": 0,
         "strike_position": 0.36,
-        "residual_mix": 0.94
-      }
-    },
-    "scrape_noise": {
-      "type": "utility.Noise",
-      "config": {
-        "color": "White"
-      },
-      "params": {
-        "density_hz": 2000,
-        "amplitude_pa": 6
-      }
-    },
-    "scrape_grit": {
-      "type": "utility.Noise",
-      "config": {
-        "color": "Velvet"
-      },
-      "params": {
-        "density_hz": 2600,
-        "amplitude_pa": 4.5
-      }
-    },
-    "mag_scrape_env": {
-      "type": "utility.Envelope",
-      "config": {
-        "curve_mode": "Exponential"
-      },
-      "params": {
-        "attack_ms": 14,
-        "decay_ms": 380,
-        "sustain": 0,
-        "release_ms": 20
-      }
-    },
-    "mag_scrape_body": {
-      "type": "utility.Filter",
-      "config": {
-        "filter_type": "BandPass",
-        "slope_db_oct": 12
-      },
-      "params": {
-        "cutoff_hz": 760,
-        "q": 2,
-        "gain_db": 0
-      }
-    },
-    "mag_scrape_rasp": {
-      "type": "utility.Filter",
-      "config": {
-        "filter_type": "BandPass",
-        "slope_db_oct": 12
-      },
-      "params": {
-        "cutoff_hz": 2650,
-        "q": 1.05,
-        "gain_db": 0
-      }
-    },
-    "rail_scrape_env": {
-      "type": "utility.Envelope",
-      "config": {
-        "curve_mode": "Exponential"
-      },
-      "params": {
-        "attack_ms": 8,
-        "decay_ms": 340,
-        "sustain": 0,
-        "release_ms": 14
-      }
-    },
-    "rail_scrape_body": {
-      "type": "utility.Filter",
-      "config": {
-        "filter_type": "BandPass",
-        "slope_db_oct": 12
-      },
-      "params": {
-        "cutoff_hz": 1180,
-        "q": 1.65,
-        "gain_db": 0
-      }
-    },
-    "rail_scrape_rasp": {
-      "type": "utility.Filter",
-      "config": {
-        "filter_type": "BandPass",
-        "slope_db_oct": 12
-      },
-      "params": {
-        "cutoff_hz": 3650,
-        "q": 0.95,
-        "gain_db": 0
+        "residual_mix": 0.25
       }
     },
     "mech_air": {
@@ -1272,7 +1222,7 @@
     {
       "from": "receiver_body.out",
       "to": "mech_air.in",
-      "gain_db": 17
+      "gain_db": 2
     },
     {
       "from": "bolt_exciter.out",
@@ -1282,7 +1232,7 @@
     {
       "from": "bolt_body.out",
       "to": "mech_air.in",
-      "gain_db": 12.5
+      "gain_db": 1.5
     },
     {
       "from": "buffer_exciter.out",
@@ -1292,7 +1242,7 @@
     {
       "from": "buffer_spring.out",
       "to": "mech_air.in",
-      "gain_db": 6
+      "gain_db": 2
     },
     {
       "from": "mag_exciter.out",
@@ -1302,67 +1252,7 @@
     {
       "from": "mag_body.out",
       "to": "mech_air.in",
-      "gain_db": 11.5
-    },
-    {
-      "from": "scrape_noise.out",
-      "to": "mag_scrape_env.in",
-      "gain_db": 0
-    },
-    {
-      "from": "scrape_grit.out",
-      "to": "mag_scrape_env.in",
-      "gain_db": -8.5
-    },
-    {
-      "from": "mag_scrape_env.audio_out",
-      "to": "mag_scrape_body.in",
-      "gain_db": 0
-    },
-    {
-      "from": "mag_scrape_env.audio_out",
-      "to": "mag_scrape_rasp.in",
-      "gain_db": 0
-    },
-    {
-      "from": "mag_scrape_body.out",
-      "to": "mech_air.in",
-      "gain_db": 9
-    },
-    {
-      "from": "mag_scrape_rasp.out",
-      "to": "mech_air.in",
-      "gain_db": 12.5
-    },
-    {
-      "from": "scrape_noise.out",
-      "to": "rail_scrape_env.in",
-      "gain_db": 0
-    },
-    {
-      "from": "scrape_grit.out",
-      "to": "rail_scrape_env.in",
-      "gain_db": -6.5
-    },
-    {
-      "from": "rail_scrape_env.audio_out",
-      "to": "rail_scrape_body.in",
-      "gain_db": 0
-    },
-    {
-      "from": "rail_scrape_env.audio_out",
-      "to": "rail_scrape_rasp.in",
-      "gain_db": 0
-    },
-    {
-      "from": "rail_scrape_body.out",
-      "to": "mech_air.in",
-      "gain_db": 10
-    },
-    {
-      "from": "rail_scrape_rasp.out",
-      "to": "mech_air.in",
-      "gain_db": 14
+      "gain_db": 4.5
     },
     {
       "from": "brass_exciter.out",
