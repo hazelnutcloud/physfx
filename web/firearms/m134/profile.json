@@ -20,7 +20,7 @@
     "high": "4000"
   },
   "defaultFireMode": "low",
-  "defaultRpm": 2400,
+  "defaultRpm": 2000,
   "rpmBounds": [1500, 4000],
   "cyclicJitterPct": 0.015,
   "defaultBarrelLengthIn": 22.0,
@@ -213,7 +213,7 @@
     "ammoPreset": "m80",
     "machNumber": 2.48,
     "barrelLengthIn": 22.0,
-    "rpm": 2400,
+    "rpm": 2000,
     "boltWeight": 0.62,
     "boltDamping": 0.42,
     "bufferTwang": 0.0,

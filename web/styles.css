@@ -1775,12 +1775,39 @@ input {
 
 @media (max-width: 760px) {
   :root {
-    --topbar-h: 46px;
+    --topbar-h: auto;
   }
 
   .topbar {
-    padding: 0 8px;
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 8px 5px;
+    row-gap: 5px;
+    column-gap: 6px;
+  }
+
+  .brand {
+    order: 1;
+  }
+
+  .topbar-controls {
+    order: 2;
+    margin-left: auto;
     gap: 6px;
+  }
+
+  .weapon-selector {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    max-width: 100%;
+    padding: 5px 0 1px;
+    border-top: 1px solid rgba(56, 242, 156, 0.12);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .weapon-pill {
+    flex: 0 0 auto;
   }
 
   .brand-sub,

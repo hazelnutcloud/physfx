@@ -1,4 +1,4 @@
-name: Deploy M4A1 Firearms Demo to GitHub Pages
+name: Deploy 6-Firearm 3D Demo to GitHub Pages
 
 on:
   push:
@@ -61,16 +61,18 @@ jobs:
 
           touch _site/.nojekyll
 
-          # Sanity-check expected runtime assets and ensure build scripts are omitted
+          # Sanity-check expected runtime assets across all 6 firearms and ensure build scripts are omitted
           test -s _site/index.html
           test -s _site/styles.css
           test -s _site/assets/physfx_ffi.wasm
           test -s _site/firearms/manifest.json
-          test -s _site/firearms/m4a1/model.glb
-          test -s _site/firearms/m4a1/profile.json
-          test -s _site/firearms/m4a1/patch-template.json
           test ! -e _site/build.sh
-          test ! -e _site/firearms/m4a1/build_m4a1.js
+          for firearm_id in m4a1 g19 m870 akm m82 m134; do
+            test -s "_site/firearms/${firearm_id}/model.glb"
+            test -s "_site/firearms/${firearm_id}/profile.json"
+            test -s "_site/firearms/${firearm_id}/patch-template.json"
+            test ! -e "_site/firearms/${firearm_id}/build_${firearm_id}.js"
+          done
 
           echo "==> Staged GitHub Pages artifact (_site/):"
           find _site -maxdepth 4 -type f -exec ls -lh {} + | sort -k9
