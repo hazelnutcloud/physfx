@@ -15,19 +15,25 @@
     },
     {
       "id": "g19",
-      "name": "G19 Pistol",
+      "name": "Glock 19",
       "shortLabel": "G19 9MM",
       "caliber": "9×19mm Parabellum",
       "action": "Short Recoil · Striker Fired",
-      "status": "locked"
+      "status": "ready",
+      "profilePath": "./firearms/g19/profile.json",
+      "patchTemplatePath": "./firearms/g19/patch-template.json",
+      "modelPath": "./firearms/g19/model.glb"
     },
     {
       "id": "m870",
-      "name": "M870 Shotgun",
+      "name": "Remington M870",
       "shortLabel": "M870 12GA",
       "caliber": "12 Gauge (18.5mm)",
       "action": "Pump Action · Tubular Magazine",
-      "status": "locked"
+      "status": "ready",
+      "profilePath": "./firearms/m870/profile.json",
+      "patchTemplatePath": "./firearms/m870/patch-template.json",
+      "modelPath": "./firearms/m870/model.glb"
     },
     {
       "id": "akm",
@@ -35,23 +41,32 @@
       "shortLabel": "AKM 7.62",
       "caliber": "7.62×39mm Soviet",
       "action": "Long-Stroke Gas Piston",
-      "status": "locked"
+      "status": "ready",
+      "profilePath": "./firearms/akm/profile.json",
+      "patchTemplatePath": "./firearms/akm/patch-template.json",
+      "modelPath": "./firearms/akm/model.glb"
     },
     {
       "id": "m82",
-      "name": "M82 Anti-Materiel",
+      "name": "Barrett M82A1",
       "shortLabel": "M82 .50",
       "caliber": ".50 BMG (12.7×99mm)",
       "action": "Short Recoil · Dual-Baffle Brake",
-      "status": "locked"
+      "status": "ready",
+      "profilePath": "./firearms/m82/profile.json",
+      "patchTemplatePath": "./firearms/m82/patch-template.json",
+      "modelPath": "./firearms/m82/model.glb"
     },
     {
       "id": "m134",
-      "name": "M134 Minigun",
+      "name": "M134D Minigun",
       "shortLabel": "M134 7.62",
       "caliber": "7.62×51mm NATO",
       "action": "6-Barrel Electric Rotary",
-      "status": "locked"
+      "status": "ready",
+      "profilePath": "./firearms/m134/profile.json",
+      "patchTemplatePath": "./firearms/m134/patch-template.json",
+      "modelPath": "./firearms/m134/model.glb"
     }
   ]
 }
