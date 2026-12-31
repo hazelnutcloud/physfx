@@ -1,0 +1,212 @@
+{
+  "id": "m870",
+  "name": "Remington M870",
+  "shortLabel": "M870 12GA",
+  "caliberLabel": "12 Gauge (2¾\" · 18.5mm)",
+  "actionLabel": "Pump Action · Twin Action Bars",
+  "actionType": "pump_action",
+  "caliberMm": 18.5,
+  "projectileLengthMm": 28.0,
+  "projectileMassGrains": 438,
+  "magCapacity": 6,
+  "chamberCapacity": 1,
+  "magLabel": "6+1 TUBE",
+  "hasBoltLockOpen": false,
+  "hasBufferTwang": false,
+  "fireModes": ["safe", "pump"],
+  "fireModeLabels": {
+    "safe": "SAFE",
+    "pump": "PUMP"
+  },
+  "defaultFireMode": "pump",
+  "burstCount": 1,
+  "defaultRpm": 120,
+  "rpmBounds": [60, 180],
+  "cyclicJitterPct": 0.03,
+  "defaultBarrelLengthIn": 18.5,
+  "barrelLengthInBounds": [14.0, 28.0],
+  "barrelPresetsIn": [
+    { "value": 14.0, "label": "14.0\" SBS" },
+    { "value": 18.5, "label": "18.5\" TAC" },
+    { "value": 28.0, "label": "28.0\" FIELD" }
+  ],
+  "baseMuzzlePressureMpa": 38.0,
+  "baffleCount": 7,
+  "muzzleDevices": [
+    { "id": "a2", "code": 0, "label": "Cylinder Bore", "shortLabel": "CYL BORE" },
+    { "id": "brake", "code": 1, "label": "Breacher Brake", "shortLabel": "BREACHER" },
+    { "id": "suppressor", "code": 2, "label": "Salvo-12", "shortLabel": "SALVO-12" }
+  ],
+  "ammoPresets": [
+    { "id": "buck00", "label": "00 Buckshot", "shortLabel": "00 BUCK", "mach": 1.18, "pressureScale": 1.0 },
+    { "id": "slug1oz", "label": "1oz Magnum Slug", "shortLabel": "1OZ SLUG", "mach": 1.48, "pressureScale": 1.28 },
+    { "id": "sub12ga", "label": "Subsonic 12ga", "shortLabel": "SUB 12GA", "mach": 0.85, "pressureScale": 0.78 }
+  ],
+  "actionLabels": {
+    "rack": "PUMP",
+    "boltRel": "ACTION REL",
+    "magEject": "LOAD SHELL"
+  },
+  "pump": {
+    "shellLoadIntervalMs": 410,
+    "pumpBackMs": 110,
+    "pumpForwardMs": 245,
+    "pumpCompleteMs": 365
+  },
+  "kinematics": {
+    "hammerFallMs": 2.8,
+    "boltUnlockMs": 12.0,
+    "boltRearBottomMs": 110.0,
+    "bufferTwangDelayMs": 0.0,
+    "brassEjectDelayMs": 116.0,
+    "boltLockOpenMs": 110.0,
+    "boltLockupMs": 245.0,
+    "boltTravelM": 0.095
+  },
+  "suppressorO2": {
+    "recoveryTauS": 15.0,
+    "depleteRetain": 0.15,
+    "floorFraction": 0.05,
+    "frpThreshold": 0.45
+  },
+  "brassPhysics": {
+    "initialHeightM": 1.38,
+    "initialVyMinMps": 0.95,
+    "initialVyMaxMps": 1.35,
+    "gravityMps2": 9.81,
+    "minBounces": 3,
+    "maxBounces": 5,
+    "shellType": "shotshell_red"
+  },
+  "timelines": {
+    "emptyReloadMs": {
+      "magRelease": 0,
+      "magOut": 45,
+      "magIn": 120,
+      "magSeat": 225,
+      "boltRelease": 410,
+      "boltHome": 520,
+      "rackPull": 410,
+      "rackHammerCock": 465,
+      "rackRear": 520,
+      "rackRelease": 655,
+      "complete": 775
+    },
+    "tacticalReloadMs": {
+      "magRelease": 0,
+      "magOut": 45,
+      "magIn": 120,
+      "magSeat": 225,
+      "complete": 410
+    },
+    "rackBoltMs": {
+      "pullStart": 0,
+      "hammerCock": 54,
+      "pullRear": 110,
+      "releaseForward": 245,
+      "complete": 365
+    },
+    "boltReleaseMs": {
+      "paddleSlap": 0,
+      "boltHome": 32,
+      "complete": 150
+    },
+    "magEjectMs": {
+      "magRelease": 0,
+      "magOut": 36,
+      "magInsertSeat": 115,
+      "complete": 340
+    }
+  },
+  "scene3d": {
+    "floorY": -0.36,
+    "recoilScale": 1.65,
+    "climbScale": 1.55,
+    "boltTravelM": 0.095,
+    "pumpTravelM": 0.095,
+    "magDropM": 0.0,
+    "magRockAngleDeg": 0.0,
+    "barrelReciprocateM": 0.0,
+    "casingColor": "#c92a2a",
+    "casingScale": 1.0,
+    "muzzleTipOffsetsM": {
+      "a2": 0.014,
+      "brake": 0.065,
+      "suppressor": 0.232
+    },
+    "brakeJetOffsetM": 0.036,
+    "translucentNodes": [
+      "UpperReceiver",
+      "TubeMagazine",
+      "Muzzle_Suppressor_Shell"
+    ],
+    "internalNodes": [
+      "BoltCarrierGroup",
+      "ActionBars",
+      "TubeShells",
+      "BufferSpring",
+      "Trigger",
+      "Muzzle_Suppressor_Baffles",
+      "ChamberRound_12ga"
+    ],
+    "accentNodes": [
+      "PumpForend",
+      "LoadingGate",
+      "FireSelector"
+    ],
+    "opaqueNodes": [
+      "Stock_Shotgun",
+      "FrontSight_Bead",
+      "TriggerGuard",
+      "Barrel_Assembly",
+      "Muzzle_A2",
+      "Muzzle_Brake"
+    ],
+    "cameraPresets": {
+      "tac34": {
+        "pos": [0.58, 0.19, 0.80],
+        "target": [0.08, 0.0, 0.0],
+        "fov": 36
+      },
+      "side": {
+        "pos": [0.08, 0.015, 1.08],
+        "target": [0.08, 0.0, 0.0],
+        "fov": 34
+      },
+      "ejection": {
+        "pos": [0.14, 0.065, 0.40],
+        "target": [0.09, 0.015, 0.0],
+        "fov": 35
+      },
+      "muzzle": {
+        "pos": [0.78, 0.065, 0.34],
+        "target": [0.58, 0.022, 0.0],
+        "fov": 34
+      },
+      "shooter": {
+        "pos": [-0.36, 0.071, 0.003],
+        "target": [0.54, 0.069, 0.0],
+        "fov": 42
+      }
+    }
+  },
+  "defaults": {
+    "environment": "indoor_range",
+    "perspective": "shooter_pov",
+    "muzzleDevice": "a2",
+    "suppressorDamping": 0.84,
+    "frpIntensity": 0.75,
+    "ammoPreset": "buck00",
+    "machNumber": 1.18,
+    "barrelLengthIn": 18.5,
+    "rpm": 120,
+    "boltWeight": 0.55,
+    "boltDamping": 0.42,
+    "bufferTwang": 0.0,
+    "floorSurface": "concrete",
+    "distanceM": 0.75,
+    "rt60Scale": 1.0,
+    "micOverload": 0.45,
+    "cinematicPunch": 0.65
+  }
+}
